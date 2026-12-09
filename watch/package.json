@@ -1,0 +1,27 @@
+{
+  "name": "wristpad",
+  "author": "Mr3Sepz",
+  "version": "0.1.0",
+  "keywords": ["pebble-app"],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Wristpad",
+    "uuid": "03741a27-dd0a-4510-819c-6032be567d49",
+    "sdkVersion": "3",
+    "enableMultiJS": false,
+    "targetPlatforms": ["emery", "basalt", "diorite", "flint"],
+    "watchapp": {
+      "watchface": false
+    },
+    "messageKeys": {
+      "Cmd": 0,
+      "Dx": 1,
+      "Dy": 2,
+      "Status": 3
+    },
+    "resources": {
+      "media": []
+    }
+  }
+}

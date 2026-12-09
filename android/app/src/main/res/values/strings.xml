@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Wristpad</string>
+    <string name="a11y_label">Wristpad Blättern</string>
+    <string name="a11y_desc">Erlaubt der Pebble-Uhr, in Lese-Apps umzublättern, indem Wristpad kurz an den rechten oder linken Bildschirmrand tippt. Wristpad liest keine Bildschirminhalte.</string>
+</resources>
