@@ -1,20 +1,20 @@
 /*
- * Wristpad – Pebble als Seitenblätterer und Touchpad für ein Android-Handy.
+ * Wristpad – Pebble als Seitenblätterer und Pfeiltasten-Fernbedienung
+ * für ein Android-Handy.
  *
- * Die Uhr schickt nur kleine Befehle per AppMessage an die Android-Companion-App.
- * Was der Befehl auf dem Handy auslöst (Tap, Taste, Mausbewegung), entscheidet
- * das Handy.
+ * Die Uhr schickt nur kleine Befehle per AppMessage an die Wristpad-App auf
+ * dem Handy. Was dort passiert (Tippen, Wischen, Pfeiltaste), stellt man in
+ * der Handy-App ein.
  *
  * Modus LESEN
  *   Up = zurück, Down = weiter, Select = weiter
- *   Touch: Tap rechts = weiter, Tap links = zurück, Wischen nach links = weiter
- *   Select lang = in den Maus-Modus wechseln
+ *   Touch: Tap rechts = weiter, Tap links = zurück, nach links wischen = weiter
  *
- * Modus MAUS (nur sinnvoll mit Touchscreen, z. B. Pebble Time 2)
- *   Finger ziehen = Zeiger bewegen, kurzer Tap = Linksklick,
- *   Tap lang halten = Rechtsklick
- *   Select = Linksklick, Up/Down = scrollen (halten wiederholt)
- *   Select lang = zurück in den Lese-Modus
+ * Modus PFEILE
+ *   Up = hoch, Down = runter, Up lang = links, Down lang = rechts, Select = OK
+ *   Touch: in eine Richtung wischen = Pfeil in diese Richtung, Tap = OK
+ *
+ * Select lang wechselt zwischen den Modi.
  */
 #include <pebble.h>
 
@@ -23,98 +23,64 @@ enum {
   CMD_HELLO = 0,
   CMD_NEXT = 1,
   CMD_PREV = 2,
-  CMD_MOVE = 3,
-  CMD_CLICK = 4,
-  CMD_RCLICK = 5,
-  CMD_SCROLL = 6,
+  CMD_KEY = 7,
 };
 
-typedef enum { MODE_READ = 0, MODE_MOUSE = 1 } Mode;
+enum { KEY_UP = 0, KEY_DOWN = 1, KEY_LEFT = 2, KEY_RIGHT = 3, KEY_OK = 4 };
 
-#define TAP_SLOP_PX 6          /* ab dieser Strecke ist es kein Tap mehr */
-#define SWIPE_MIN_PX 30        /* Mindeststrecke für Wischen im Lese-Modus */
-#define LONG_TAP_MS 550        /* Tap so lange halten = Rechtsklick */
-#define RETRY_MS 120           /* Wartezeit nach fehlgeschlagenem Senden */
+typedef enum { MODE_READ = 0, MODE_ARROWS = 1 } Mode;
+
+#define TAP_SLOP_PX 8          /* ab dieser Strecke ist es kein Tap mehr */
+#define SWIPE_MIN_PX 25        /* Mindeststrecke fürs Wischen */
+#define RETRY_MS 150           /* Wartezeit nach fehlgeschlagenem Senden */
 #define QUEUE_LEN 8
 
 static Window *s_window;
 static Layer *s_canvas;
 static Mode s_mode = MODE_READ;
-static char s_status[64] = "Warte auf Handy ...";
-static uint32_t s_sent_pages;
+static char s_status[64] = "Suche Handy ...";
+static char s_last[24] = "";
 
-/* ---------- Senden mit Warteschlange und Zusammenfassen ---------- */
+/* ---------- Senden mit Warteschlange ---------- */
 
 typedef struct {
   uint8_t cmd;
-  int16_t a;
-  int16_t b;
+  uint8_t arg;
 } Pending;
 
 static Pending s_queue[QUEUE_LEN];
 static int s_q_head;
 static int s_q_count;
-static int32_t s_acc_dx;
-static int32_t s_acc_dy;
 static bool s_outbox_busy;
 static AppTimer *s_retry_timer;
 
 static void prv_pump(void);
 
-static void prv_enqueue(uint8_t cmd, int16_t a, int16_t b) {
+static void prv_enqueue(uint8_t cmd, uint8_t arg) {
   if (s_q_count >= QUEUE_LEN) {
     /* Voll: ältesten Befehl verwerfen, damit die Uhr nicht hängt. */
     s_q_head = (s_q_head + 1) % QUEUE_LEN;
     s_q_count--;
   }
-  int idx = (s_q_head + s_q_count) % QUEUE_LEN;
-  s_queue[idx] = (Pending){ .cmd = cmd, .a = a, .b = b };
+  s_queue[(s_q_head + s_q_count) % QUEUE_LEN] = (Pending){ .cmd = cmd, .arg = arg };
   s_q_count++;
   prv_pump();
 }
 
-static int16_t prv_clamp16(int32_t v) {
-  if (v > 32000) return 32000;
-  if (v < -32000) return -32000;
-  return (int16_t)v;
-}
-
-/*
- * Es ist immer höchstens eine Nachricht unterwegs. Mausbewegungen, die in der
- * Zwischenzeit anfallen, werden aufsummiert und als eine Bewegung geschickt.
- * So staut sich nichts auf, wenn Bluetooth langsam ist.
- */
+/* Es ist immer höchstens eine Nachricht unterwegs; der Rest wartet in der Schlange. */
 static void prv_pump(void) {
-  if (s_outbox_busy) return;
+  if (s_outbox_busy || s_q_count == 0) return;
 
-  Pending p;
-  bool from_queue = false;
-  if (s_q_count > 0) {
-    p = s_queue[s_q_head];
-    from_queue = true;
-  } else if (s_acc_dx != 0 || s_acc_dy != 0) {
-    p = (Pending){ .cmd = CMD_MOVE, .a = prv_clamp16(s_acc_dx), .b = prv_clamp16(s_acc_dy) };
-  } else {
-    return;
-  }
-
+  Pending p = s_queue[s_q_head];
   DictionaryIterator *it;
   if (app_message_outbox_begin(&it) != APP_MSG_OK) return;
   dict_write_uint8(it, MESSAGE_KEY_Cmd, p.cmd);
-  if (p.cmd == CMD_MOVE || p.cmd == CMD_SCROLL) {
-    dict_write_int16(it, MESSAGE_KEY_Dx, p.a);
-    dict_write_int16(it, MESSAGE_KEY_Dy, p.b);
-  }
+  dict_write_uint8(it, MESSAGE_KEY_Arg, p.arg);
   if (app_message_outbox_send() != APP_MSG_OK) return;
 
   s_outbox_busy = true;
-  if (from_queue) {
-    s_q_head = (s_q_head + 1) % QUEUE_LEN;
-    s_q_count--;
-  } else {
-    s_acc_dx -= p.a;
-    s_acc_dy -= p.b;
-  }
+  s_q_head = (s_q_head + 1) % QUEUE_LEN;
+  s_q_count--;
 }
 
 static void prv_retry_cb(void *ctx) {
@@ -129,7 +95,7 @@ static void prv_outbox_sent(DictionaryIterator *it, void *ctx) {
 
 static void prv_outbox_failed(DictionaryIterator *it, AppMessageResult reason, void *ctx) {
   s_outbox_busy = false;
-  snprintf(s_status, sizeof(s_status), "Senden fehlgeschlagen (%d)", (int)reason);
+  snprintf(s_status, sizeof(s_status), "Handy antwortet nicht (%d)", (int)reason);
   layer_mark_dirty(s_canvas);
   if (!s_retry_timer) s_retry_timer = app_timer_register(RETRY_MS, prv_retry_cb, NULL);
 }
@@ -145,17 +111,28 @@ static void prv_inbox_received(DictionaryIterator *it, void *ctx) {
 
 /* ---------- Aktionen ---------- */
 
-static void prv_page(bool next) {
-  prv_enqueue(next ? CMD_NEXT : CMD_PREV, 0, 0);
-  s_sent_pages++;
+static void prv_show(const char *what) {
+  strncpy(s_last, what, sizeof(s_last) - 1);
+  s_last[sizeof(s_last) - 1] = '\0';
   layer_mark_dirty(s_canvas);
+}
+
+static void prv_page(bool next) {
+  prv_enqueue(next ? CMD_NEXT : CMD_PREV, 0);
+  prv_show(next ? "weiter >" : "< zurück");
+}
+
+static void prv_key(uint8_t key) {
+  static const char *names[] = { "hoch", "runter", "links", "rechts", "OK" };
+  prv_enqueue(CMD_KEY, key);
+  prv_show(names[key]);
 }
 
 static void prv_click_config(void *ctx);
 
 static void prv_set_mode(Mode m) {
   s_mode = m;
-  s_acc_dx = s_acc_dy = 0;
+  s_last[0] = '\0';
   vibes_short_pulse();
   window_set_click_config_provider(s_window, prv_click_config);
   layer_mark_dirty(s_canvas);
@@ -165,100 +142,84 @@ static void prv_set_mode(Mode m) {
 
 static void prv_up(ClickRecognizerRef r, void *ctx) {
   if (s_mode == MODE_READ) prv_page(false);
-  else prv_enqueue(CMD_SCROLL, 0, 1);    /* Rad nach oben */
+  else prv_key(KEY_UP);
 }
 
 static void prv_down(ClickRecognizerRef r, void *ctx) {
   if (s_mode == MODE_READ) prv_page(true);
-  else prv_enqueue(CMD_SCROLL, 0, -1);   /* Rad nach unten */
+  else prv_key(KEY_DOWN);
+}
+
+static void prv_up_long(ClickRecognizerRef r, void *ctx) {
+  prv_key(KEY_LEFT);
+}
+
+static void prv_down_long(ClickRecognizerRef r, void *ctx) {
+  prv_key(KEY_RIGHT);
 }
 
 static void prv_select(ClickRecognizerRef r, void *ctx) {
   if (s_mode == MODE_READ) prv_page(true);
-  else prv_enqueue(CMD_CLICK, 0, 0);
+  else prv_key(KEY_OK);
 }
 
 static void prv_select_long(ClickRecognizerRef r, void *ctx) {
-  prv_set_mode(s_mode == MODE_READ ? MODE_MOUSE : MODE_READ);
+  prv_set_mode(s_mode == MODE_READ ? MODE_ARROWS : MODE_READ);
 }
 
 static void prv_click_config(void *ctx) {
-  if (s_mode == MODE_MOUSE) {
-    window_single_repeating_click_subscribe(BUTTON_ID_UP, 120, prv_up);
-    window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 120, prv_down);
-  } else {
-    window_single_click_subscribe(BUTTON_ID_UP, prv_up);
-    window_single_click_subscribe(BUTTON_ID_DOWN, prv_down);
-  }
+  window_single_click_subscribe(BUTTON_ID_UP, prv_up);
+  window_single_click_subscribe(BUTTON_ID_DOWN, prv_down);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_select);
   window_long_click_subscribe(BUTTON_ID_SELECT, 600, prv_select_long, NULL);
+  if (s_mode == MODE_ARROWS) {
+    window_long_click_subscribe(BUTTON_ID_UP, 500, prv_up_long, NULL);
+    window_long_click_subscribe(BUTTON_ID_DOWN, 500, prv_down_long, NULL);
+  }
 }
 
-/* ---------- Touch (nur Uhren mit Touchscreen) ---------- */
+/* ---------- Touch (nur Uhren mit Touchscreen, z. B. Pebble Time 2) ---------- */
 
 #if defined(PBL_TOUCH)
 static bool s_touch_down;
-static bool s_touch_moved;
 static GPoint s_touch_start;
 static GPoint s_touch_last;
-static uint32_t s_touch_start_ms;
-
-static uint32_t prv_now_ms(void) {
-  time_t s;
-  uint16_t ms;
-  time_ms(&s, &ms);
-  return (uint32_t)s * 1000u + ms;
-}
-
-static void prv_touch_begin(int16_t x, int16_t y) {
-  s_touch_down = true;
-  s_touch_moved = false;
-  s_touch_start = s_touch_last = GPoint(x, y);
-  s_touch_start_ms = prv_now_ms();
-}
 
 static void prv_touch_handler(const TouchEvent *e, void *ctx) {
   switch (e->type) {
     case TouchEvent_Touchdown:
-      prv_touch_begin(e->x, e->y);
+      s_touch_down = true;
+      s_touch_start = s_touch_last = GPoint(e->x, e->y);
       break;
 
-    case TouchEvent_PositionUpdate: {
+    case TouchEvent_PositionUpdate:
       if (!s_touch_down) {
-        prv_touch_begin(e->x, e->y);
-        break;
+        s_touch_down = true;
+        s_touch_start = GPoint(e->x, e->y);
       }
-      int dx = e->x - s_touch_last.x;
-      int dy = e->y - s_touch_last.y;
       s_touch_last = GPoint(e->x, e->y);
-      if (abs(e->x - s_touch_start.x) > TAP_SLOP_PX || abs(e->y - s_touch_start.y) > TAP_SLOP_PX) {
-        s_touch_moved = true;
-      }
-      if (s_mode == MODE_MOUSE && s_touch_moved) {
-        s_acc_dx += dx;
-        s_acc_dy += dy;
-        prv_pump();
-      }
       break;
-    }
 
     case TouchEvent_Liftoff: {
       if (!s_touch_down) break;
       s_touch_down = false;
-      int total_dx = s_touch_last.x - s_touch_start.x;
-      uint32_t held = prv_now_ms() - s_touch_start_ms;
+      int dx = s_touch_last.x - s_touch_start.x;
+      int dy = s_touch_last.y - s_touch_start.y;
+      bool tap = abs(dx) <= TAP_SLOP_PX && abs(dy) <= TAP_SLOP_PX;
       GRect b = layer_get_bounds(s_canvas);
 
       if (s_mode == MODE_READ) {
-        if (!s_touch_moved) {
-          prv_page(s_touch_start.x >= b.size.w / 2);
-        } else if (total_dx <= -SWIPE_MIN_PX) {
-          prv_page(true);   /* nach links wischen = umblättern wie im Buch */
-        } else if (total_dx >= SWIPE_MIN_PX) {
-          prv_page(false);
+        if (tap) prv_page(s_touch_start.x >= b.size.w / 2);
+        else if (dx <= -SWIPE_MIN_PX) prv_page(true);   /* nach links wischen = umblättern wie im Buch */
+        else if (dx >= SWIPE_MIN_PX) prv_page(false);
+      } else {
+        if (tap) {
+          prv_key(KEY_OK);
+        } else if (abs(dx) >= abs(dy)) {
+          if (abs(dx) >= SWIPE_MIN_PX) prv_key(dx > 0 ? KEY_RIGHT : KEY_LEFT);
+        } else if (abs(dy) >= SWIPE_MIN_PX) {
+          prv_key(dy > 0 ? KEY_DOWN : KEY_UP);
         }
-      } else if (!s_touch_moved) {
-        prv_enqueue(held >= LONG_TAP_MS ? CMD_RCLICK : CMD_CLICK, 0, 0);
       }
       break;
     }
@@ -273,32 +234,25 @@ static void prv_touch_handler(const TouchEvent *e, void *ctx) {
 
 static void prv_draw(Layer *layer, GContext *ctx) {
   GRect b = layer_get_bounds(layer);
-  bool mouse = (s_mode == MODE_MOUSE);
+  bool arrows = (s_mode == MODE_ARROWS);
 
-  graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(mouse ? GColorOxfordBlue : GColorBulgarianRose, GColorBlack));
+  graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(arrows ? GColorOxfordBlue : GColorBulgarianRose, GColorBlack));
   graphics_fill_rect(ctx, GRect(0, 0, b.size.w, 40), 0, GCornerNone);
   graphics_context_set_text_color(ctx, GColorWhite);
-  graphics_draw_text(ctx, mouse ? "MAUS" : "LESEN", fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD),
+  graphics_draw_text(ctx, arrows ? "PFEILE" : "LESEN", fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD),
                      GRect(0, 2, b.size.w, 34), GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 
   graphics_context_set_text_color(ctx, GColorBlack);
-  GFont body = fonts_get_system_font(FONT_KEY_GOTHIC_18);
-  const char *hint;
-  static char read_hint[96];
-  if (mouse) {
-#if defined(PBL_TOUCH)
-    hint = "Ziehen: Zeiger\nTap: Klick, lang: Rechtsklick\nUp/Down: Scrollen\nSelect lang: Lesen";
-#else
-    hint = "Kein Touchscreen.\nSelect: Klick\nUp/Down: Scrollen\nSelect lang: Lesen";
-#endif
-  } else {
-    snprintf(read_hint, sizeof(read_hint),
-             "Up: zurück\nDown/Select: weiter\nSelect lang: Maus\n\nGeblättert: %lu",
-             (unsigned long)s_sent_pages);
-    hint = read_hint;
-  }
-  graphics_draw_text(ctx, hint, body, GRect(6, 44, b.size.w - 12, b.size.h - 90),
+  const char *hint = arrows
+    ? "Up/Down: hoch/runter\nlang: links/rechts\nSelect: OK\nSelect lang: Lesen"
+    : "Up: zurück\nDown/Select: weiter\n\nSelect lang: Pfeile";
+  graphics_draw_text(ctx, hint, fonts_get_system_font(FONT_KEY_GOTHIC_18), GRect(6, 44, b.size.w - 12, 90),
                      GTextOverflowModeWordWrap, GTextAlignmentLeft, NULL);
+
+  /* Letzte Aktion groß, damit man sieht, dass der Druck angekommen ist. */
+  graphics_draw_text(ctx, s_last, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+                     GRect(0, b.size.h - 78, b.size.w, 30),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 
   graphics_context_set_text_color(ctx, PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack));
   graphics_draw_text(ctx, s_status, fonts_get_system_font(FONT_KEY_GOTHIC_14),
@@ -323,8 +277,6 @@ static void prv_window_appear(Window *w) {
 #if defined(PBL_TOUCH)
   if (touch_service_is_enabled()) {
     touch_service_subscribe(prv_touch_handler, NULL);
-  } else {
-    strncpy(s_status, "Touch aus: Einstellungen > Display > Touch", sizeof(s_status) - 1);
   }
 #endif
 }
@@ -352,7 +304,7 @@ static void prv_init(void) {
   window_stack_push(s_window, true);
 
   /* Handy begrüßen, damit es seinen Status zurückschickt. */
-  prv_enqueue(CMD_HELLO, 0, 0);
+  prv_enqueue(CMD_HELLO, 0);
 }
 
 static void prv_deinit(void) {

@@ -1,13 +1,13 @@
 package io.github.mr3sepz.wristpad
 
 import android.content.Context
+import android.os.Build
 
-/** Wie wird umgeblättert? */
-enum class PageMethod(val label: String, val needsShizuku: Boolean) {
-    TAP("Tippen an den Rand (Bedienungshilfe, ohne ADB)", false),
-    ARROWS("Pfeiltasten links/rechts (Shizuku)", true),
-    PAGE_KEYS("Bild↑ / Bild↓ (Shizuku)", true),
-    VOLUME("Lautstärketasten (Shizuku, Readest-Option nötig)", true),
+/** Wie wird im Lese-Modus umgeblättert? */
+enum class PageMethod(val label: String) {
+    TAP("An den Rand tippen (funktioniert fast überall)"),
+    SWIPE("Wischen"),
+    ARROWS("Pfeiltasten links/rechts (ab Android 13)"),
 }
 
 class Prefs(context: Context) {
@@ -22,22 +22,12 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("invert", false)
         set(v) = sp.edit().putBoolean("invert", v).apply()
 
-    /** Tap-Position vom Rand in Prozent der Bildschirmbreite (z. B. 8 = 8 % vom Rand). */
+    /** Tap-Position vom Rand in Prozent der Bildschirmbreite. */
     var tapEdgePercent: Int
         get() = sp.getInt("tapEdge", 8)
         set(v) = sp.edit().putInt("tapEdge", v).apply()
 
-    /** Mausempfindlichkeit ×10 (30 = Faktor 3,0). */
-    var sensitivityX10: Int
-        get() = sp.getInt("sens", 30)
-        set(v) = sp.edit().putInt("sens", v).apply()
-
-    /** Beschleunigung ×10 (0 = linear). */
-    var accelX10: Int
-        get() = sp.getInt("accel", 10)
-        set(v) = sp.edit().putInt("accel", v).apply()
-
-    var invertScroll: Boolean
-        get() = sp.getBoolean("invertScroll", false)
-        set(v) = sp.edit().putBoolean("invertScroll", v).apply()
+    companion object {
+        val arrowsSupported: Boolean get() = Build.VERSION.SDK_INT >= 33
+    }
 }

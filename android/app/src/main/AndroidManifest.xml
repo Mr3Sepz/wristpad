@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Keine weiteren Berechtigungen: Die Bedienungshilfe reicht. -->
 
     <application
         android:allowBackup="false"
@@ -20,19 +18,12 @@
             </intent-filter>
         </activity>
 
-        <!-- Hält die Verbindung zur Pebble-App, solange die Fernbedienung aktiv ist. -->
+        <!--
+          Herzstück: Empfängt die Befehle der Uhr und löst Tippen, Wischen
+          oder Pfeiltasten aus. Läuft, solange die Bedienungshilfe an ist.
+        -->
         <service
-            android:name=".RemoteService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Empfängt Tastendrücke der Pebble-Uhr und setzt sie in Eingaben um" />
-        </service>
-
-        <!-- Weg 1 ohne ADB: tippt per Bedienungshilfe an den Bildschirmrand. -->
-        <service
-            android:name=".backend.TapService"
+            android:name=".ControlService"
             android:exported="false"
             android:label="@string/a11y_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
@@ -43,14 +34,5 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_config" />
         </service>
-
-        <!-- Weg 2 über Shizuku: virtuelle Maus und Tastatur. -->
-        <provider
-            android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="${applicationId}.shizuku"
-            android:enabled="true"
-            android:exported="true"
-            android:multiprocess="false"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 </manifest>

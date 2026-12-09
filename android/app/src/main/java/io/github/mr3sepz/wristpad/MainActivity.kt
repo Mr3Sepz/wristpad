@@ -1,10 +1,9 @@
 package io.github.mr3sepz.wristpad
 
-import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
+import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,67 +18,75 @@ import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
-import io.github.mr3sepz.wristpad.backend.ShizukuBackend
-import io.github.mr3sepz.wristpad.backend.TapService
+import android.widget.Toast
 
-/** Einfache Einstellungsseite, bewusst ohne Layout-XML und ohne AndroidX. */
+/** Einrichtung und Einstellungen. Bewusst ohne Layout-XML und ohne Bibliotheken. */
 class MainActivity : Activity() {
 
     private lateinit var prefs: Prefs
-    private lateinit var statusView: TextView
+    private lateinit var step1: TextView
+    private lateinit var step1Help: View
+    private lateinit var step2: TextView
+    private lateinit var lastAction: TextView
     private val ui = Handler(Looper.getMainLooper())
     private val refresher = object : Runnable {
         override fun run() {
-            refreshStatus()
+            refresh()
             ui.postDelayed(this, 1000)
         }
     }
 
+    private val pad by lazy { (16 * resources.displayMetrics.density).toInt() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        ShizukuBackend.init()
 
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
-
-        val pad = (16 * resources.displayMetrics.density).toInt()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
+            setPadding(pad, pad, pad, pad * 2)
         }
 
-        fun heading(text: String) = root.addView(TextView(this).apply {
-            this.text = text
-            textSize = 18f
-            setPadding(0, pad, 0, pad / 3)
+        root.addView(text("Wristpad", 28f, bold = true))
+        root.addView(text("Blättern und Pfeiltasten mit der Pebble.", 15f))
+
+        // ---------- Schritt 1 ----------
+        root.addView(heading("1. Bedienungshilfe einschalten"))
+        step1 = text("", 15f).also { root.addView(it) }
+        root.addView(button("Bedienungshilfe öffnen") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
+        step1Help = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text(
+                "Lässt sich Wristpad dort nicht einschalten oder ist ausgegraut? " +
+                    "Das ist ein Schutz von Android für Apps, die nicht aus dem Play Store kommen:\n" +
+                    "• Erst einmal versuchen, Wristpad einzuschalten (Android merkt sich das).\n" +
+                    "• Dann unten auf „App-Info öffnen“ tippen.\n" +
+                    "• Oben rechts auf ⋮ und „Eingeschränkte Einstellungen zulassen“.\n" +
+                    "• Zurück zur Bedienungshilfe und Wristpad einschalten.",
+                14f,
+            ))
+            addView(button("App-Info öffnen") {
+                startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                )
+            })
+        }
+        root.addView(step1Help)
 
-        fun button(text: String, onClick: () -> Unit) = root.addView(Button(this).apply {
-            this.text = text
-            setOnClickListener { onClick() }
-        })
+        // ---------- Schritt 2 ----------
+        root.addView(heading("2. Uhren-App öffnen"))
+        step2 = text("", 15f).also { root.addView(it) }
 
-        root.addView(TextView(this).apply {
-            text = "Wristpad"
-            textSize = 26f
-        })
-        statusView = TextView(this).apply { textSize = 14f; setPadding(0, pad / 2, 0, 0) }
-        root.addView(statusView)
-
-        heading("Dienst")
-        button("Fernbedienung starten") { RemoteService.start(this) }
-        button("Fernbedienung stoppen") { RemoteService.stop(this) }
-
-        heading("Blättern")
+        // ---------- Einstellungen ----------
+        root.addView(heading("Umblättern im Modus „Lesen“"))
         val group = RadioGroup(this)
         PageMethod.entries.forEach { m ->
             group.addView(RadioButton(this).apply {
                 id = View.generateViewId()
                 text = m.label
+                isEnabled = m != PageMethod.ARROWS || Prefs.arrowsSupported
                 isChecked = prefs.method == m
                 setOnCheckedChangeListener { _, checked -> if (checked) prefs.method = m }
             })
@@ -90,42 +97,35 @@ class MainActivity : Activity() {
             isChecked = prefs.invert
             setOnCheckedChangeListener { _, c -> prefs.invert = c }
         })
-        slider(root, "Tap-Abstand vom Rand: %d %%", 2, 30, prefs.tapEdgePercent) { prefs.tapEdgePercent = it }
-        button("Test: in 3 s weiterblättern (jetzt zu Readest wechseln)") {
-            RemoteService.instance?.simulate(Protocol.CMD_NEXT, 3000)
-                ?: toastStatus("Erst die Fernbedienung starten.")
-        }
-
-        heading("Maus (DeX)")
-        slider(root, "Empfindlichkeit: %s", 5, 100, prefs.sensitivityX10, ::tenth) { prefs.sensitivityX10 = it }
-        slider(root, "Beschleunigung: %s", 0, 40, prefs.accelX10, ::tenth) { prefs.accelX10 = it }
-        root.addView(CheckBox(this).apply {
-            text = "Scrollrichtung umkehren"
-            isChecked = prefs.invertScroll
-            setOnCheckedChangeListener { _, c -> prefs.invertScroll = c }
+        val edgeLabel = text("", 14f)
+        fun showEdge(v: Int) { edgeLabel.text = "Tipp-Abstand vom Rand: $v %" }
+        showEdge(prefs.tapEdgePercent)
+        root.addView(edgeLabel)
+        root.addView(SeekBar(this).apply {
+            max = 28
+            progress = prefs.tapEdgePercent - 2
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    showEdge(p + 2)
+                    if (fromUser) prefs.tapEdgePercent = p + 2
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
         })
-        button("Virtuelle Maus/Tastatur entfernen") { RemoteService.instance?.releaseDevices() }
 
-        heading("Einrichtung")
-        button("Bedienungshilfe öffnen (für „Tippen an den Rand“)") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        button("Shizuku-Berechtigung anfragen") {
-            if (!ShizukuBackend.isRunning()) toastStatus("Shizuku läuft nicht. Erst in der Shizuku-App starten.")
-            else ShizukuBackend.requestPermission()
-        }
-        root.addView(TextView(this).apply {
-            text = HELP
-            textSize = 13f
-            setPadding(0, pad, 0, 0)
-        })
+        // ---------- Test ----------
+        root.addView(heading("Ausprobieren ohne Uhr"))
+        root.addView(text("Knopf drücken, dann innerhalb von 3 Sekunden zu Readest wechseln.", 14f))
+        root.addView(button("In 3 s weiterblättern") { test(Protocol.CMD_NEXT, 0) })
+        root.addView(button("In 3 s zurückblättern") { test(Protocol.CMD_PREV, 0) })
+        lastAction = text("", 14f).also { root.addView(it) }
 
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
     override fun onResume() {
         super.onResume()
-        ShizukuBackend.bindIfAllowed()
         ui.post(refresher)
     }
 
@@ -134,57 +134,43 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    private fun refreshStatus() {
-        val contact = RemoteService.lastWatchContact
-        val watch = if (contact == 0L) "noch nie"
-        else DateUtils.getRelativeTimeSpanString(contact, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS)
-        statusView.text = buildString {
-            append("Dienst: ").append(if (RemoteService.running) "läuft" else "gestoppt").append('\n')
-            append("Letzte Nachricht der Uhr: ").append(watch).append('\n')
-            append("Letzte Aktion: ").append(RemoteService.lastAction).append('\n')
-            append("Bedienungshilfe: ").append(if (TapService.instance != null) "aktiv" else "aus").append('\n')
-            append(ShizukuBackend.describe())
+    private fun refresh() {
+        val active = ControlService.instance != null
+        step1.text = if (active) "✓ Eingeschaltet" else "✗ Noch aus"
+        step1Help.visibility = if (active) View.GONE else View.VISIBLE
+
+        val contact = ControlService.lastWatchContact
+        step2.text = when {
+            !active -> "Erst Schritt 1 erledigen."
+            contact == 0L -> "✗ Noch keine Nachricht. Öffne „Wristpad“ auf der Uhr."
+            else -> "✓ Zuletzt gehört: " + DateUtils.getRelativeTimeSpanString(
+                contact, System.currentTimeMillis(), DateUtils.SECOND_IN_MILLIS
+            )
         }
+        lastAction.text = "Letzte Aktion: " + ControlService.lastAction
     }
 
-    private fun toastStatus(text: String) {
-        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
-    }
-
-    private fun tenth(v: Int): String = "%.1f".format(v / 10f)
-
-    private fun slider(
-        root: LinearLayout,
-        label: String,
-        min: Int,
-        max: Int,
-        value: Int,
-        fmt: (Int) -> Any = { it },
-        onChange: (Int) -> Unit,
-    ) {
-        val tv = TextView(this).apply { text = String.format(label, fmt(value)) }
-        val sb = SeekBar(this).apply {
-            this.max = max - min
-            progress = value - min
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    val v = p + min
-                    tv.text = String.format(label, fmt(v))
-                    if (fromUser) onChange(v)
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
+    private fun test(cmd: Int, arg: Int) {
+        val s = ControlService.instance
+        if (s == null) {
+            Toast.makeText(this, "Erst die Bedienungshilfe einschalten (Schritt 1).", Toast.LENGTH_LONG).show()
+            return
         }
-        root.addView(tv)
-        root.addView(sb)
+        s.simulate(cmd, arg, 3000)
+        Toast.makeText(this, "Jetzt zu Readest wechseln …", Toast.LENGTH_SHORT).show()
     }
 
-    private companion object {
-        const val HELP = """So geht's:
-1. Wristpad-App auf der Pebble installieren (watch/), diese App starten und „Fernbedienung starten“.
-2. Blättern ohne ADB: „Tippen an den Rand“ wählen und unter Bedienungshilfe „Wristpad Blättern“ einschalten.
-3. Tasten und Maus: Shizuku installieren, per Wireless Debugging starten, hier die Berechtigung erteilen. Die Maus funktioniert dann auch in DeX.
-4. Kommt nichts an? In der Pebble-App unter den Berechtigungen der Uhren-App PebbleKit/Companion-Kommunikation erlauben."""
+    private fun text(s: String, size: Float, bold: Boolean = false) = TextView(this).apply {
+        text = s
+        textSize = size
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+        setPadding(0, pad / 4, 0, pad / 4)
+    }
+
+    private fun heading(s: String) = text(s, 19f, bold = true).apply { setPadding(0, pad * 3 / 2, 0, pad / 4) }
+
+    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        setOnClickListener { onClick() }
     }
 }

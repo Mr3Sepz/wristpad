@@ -13,12 +13,11 @@ android {
         applicationId = "io.github.mr3sepz.wristpad"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     buildFeatures {
-        aidl = true
         buildConfig = true
     }
 
@@ -42,8 +41,4 @@ kotlin {
     }
 }
 
-dependencies {
-    val shizuku = "13.1.5"
-    implementation("dev.rikka.shizuku:api:$shizuku")
-    implementation("dev.rikka.shizuku:provider:$shizuku")
-}
+// Keine Abhängigkeiten: nur das Android-Framework.
