@@ -114,6 +114,48 @@ class MainActivity : Activity() {
             })
         })
 
+        // ---------- Maus ----------
+        root.addView(heading("Maus (Modus „Maus“ auf der Uhr)"))
+        root.addView(text(
+            "Wristpad blendet einen eigenen Zeiger ein. Ein Klick ist ein kurzer Tipp an der " +
+                "Zeigerspitze, „halten“ ein langer Druck (statt Rechtsklick).",
+            14f,
+        ))
+        root.addView(CheckBox(this).apply {
+            text = "Auf externem Bildschirm (DeX), wenn angeschlossen"
+            isChecked = prefs.preferExternal
+            isEnabled = android.os.Build.VERSION.SDK_INT >= 30
+            setOnCheckedChangeListener { _, c ->
+                prefs.preferExternal = c
+                ControlService.instance?.hideCursor()
+            }
+        })
+        val sensLabel = text("", 14f)
+        fun showSens(v: Int) { sensLabel.text = "Zeiger-Geschwindigkeit: %.1f".format(v / 10f) }
+        showSens(prefs.mouseSensX10)
+        root.addView(sensLabel)
+        root.addView(SeekBar(this).apply {
+            max = 95
+            progress = prefs.mouseSensX10 - 5
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    showSens(p + 5)
+                    if (fromUser) prefs.mouseSensX10 = p + 5
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        })
+        root.addView(button("Zeiger anzeigen") {
+            val svc = ControlService.instance
+            if (svc == null) {
+                Toast.makeText(this, "Erst die Bedienungshilfe einschalten (Schritt 1).", Toast.LENGTH_LONG).show()
+            } else if (!svc.showCursor()) {
+                Toast.makeText(this, "Zeiger konnte nicht eingeblendet werden.", Toast.LENGTH_LONG).show()
+            }
+        })
+        root.addView(button("Zeiger ausblenden") { ControlService.instance?.hideCursor() })
+
         // ---------- Test ----------
         root.addView(heading("Ausprobieren ohne Uhr"))
         root.addView(text("Knopf drücken, dann innerhalb von 3 Sekunden zu Readest wechseln.", 14f))

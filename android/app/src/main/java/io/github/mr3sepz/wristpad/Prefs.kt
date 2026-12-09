@@ -27,6 +27,16 @@ class Prefs(context: Context) {
         get() = sp.getInt("tapEdge", 8)
         set(v) = sp.edit().putInt("tapEdge", v).apply()
 
+    /** Zeiger-Empfindlichkeit ×10 (40 = 1 mm auf der Uhr ≈ 4 Bildschirm-Pixel pro Uhr-Pixel). */
+    var mouseSensX10: Int
+        get() = sp.getInt("mouseSens", 40)
+        set(v) = sp.edit().putInt("mouseSens", v).apply()
+
+    /** Zeiger auf einem externen Bildschirm (DeX) zeigen, wenn einer angeschlossen ist. */
+    var preferExternal: Boolean
+        get() = sp.getBoolean("preferExternal", true)
+        set(v) = sp.edit().putBoolean("preferExternal", v).apply()
+
     companion object {
         val arrowsSupported: Boolean get() = Build.VERSION.SDK_INT >= 33
     }

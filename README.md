@@ -1,6 +1,6 @@
 # Wristpad
 
-Mit der Pebble auf dem Android-Handy **umblättern** (z. B. in Readest) und **Pfeiltasten drücken**.
+Mit der Pebble auf dem Android-Handy **umblättern** (z. B. in Readest), **Pfeiltasten drücken** und einen **Zeiger steuern** – auch in Samsung DeX.
 Du brauchst nur eine Uhren-App und eine Handy-App, sonst nichts: kein Root, kein Computer, kein ADB.
 
 > **Status: Prototyp.** Er baut fehlerfrei, ist aber noch nicht auf echter Hardware getestet.
@@ -24,14 +24,17 @@ Im [neuesten Release](https://github.com/Mr3Sepz/wristpad/releases) liegen:
 
 ## Bedienung (Uhr)
 
-| | Lesen | Pfeile |
-|---|---|---|
-| Up | zurück | hoch (lang: links) |
-| Down | weiter | runter (lang: rechts) |
-| Select | weiter | OK |
-| Select lang | → Pfeile | → Lesen |
-| Touch-Tap | rechts = weiter, links = zurück | OK |
-| Touch-Wischen | nach links = weiter | Pfeil in Wischrichtung |
+Oben rechts zeigt die Uhren-App die aktuelle Uhrzeit. **Select lang** schaltet weiter: Lesen → Pfeile → Maus (Maus nur bei Uhren mit Touchscreen).
+
+| | Lesen | Pfeile | Maus |
+|---|---|---|---|
+| Up | zurück | hoch (lang: links) | scrollen hoch (halten = wiederholen) |
+| Down | weiter | runter (lang: rechts) | scrollen runter |
+| Select | weiter | OK | Klick |
+| Touch-Tap | rechts = weiter, links = zurück | OK | Klick (halten = langer Druck) |
+| Touch-Ziehen | nach links wischen = weiter | Pfeil in Wischrichtung | Zeiger bewegen |
+
+**Zur Maus:** Ohne Root kann eine App unter Android keinen echten Mauszeiger bewegen. Wristpad blendet deshalb einen eigenen Zeiger ein. Ein Klick ist ein kurzer Tipp an der Zeigerspitze. Für Apps sieht das wie ein Finger aus, nicht wie eine Maus: Es gibt keinen Hover und keinen Rechtsklick, dafür einen langen Druck. Ist ein externer Bildschirm (DeX) angeschlossen, erscheint der Zeiger dort (ab Android 11, abschaltbar). Nach 2 Minuten ohne Bewegung blendet er sich aus.
 
 In der Handy-App stellst du ein, wie im Modus „Lesen“ umgeblättert wird:
 
@@ -46,8 +49,9 @@ Pebble (watch/)                    Handy (android/)
 ──────────────                     ─────────────────────────────────────
 Tasten / Touch                     ControlService (Bedienungshilfe)
   → AppMessage {Cmd, Arg}  ─────▶    ├─ PebbleLink: empfängt per PebbleKit Classic
-                                     ├─ dispatchGesture: Tippen / Wischen
-                                     └─ performGlobalAction(DPAD_*): Pfeiltasten
+                                     ├─ dispatchGesture: Tippen / Wischen / Klick am Zeiger
+                                     ├─ performGlobalAction(DPAD_*): Pfeiltasten
+                                     └─ Cursor: Overlay-Zeiger, auch auf DeX-Bildschirm
 ```
 
 Die Handy-App besteht praktisch nur aus einer Bedienungshilfe. Unter Android ist das der einzige Weg ohne Root oder ADB, um in anderen Apps Eingaben auszulösen. Seit Android 13 dürfen Bedienungshilfen auch Steuerkreuz-Tasten senden (`GLOBAL_ACTION_DPAD_*`). Darüber laufen die Pfeiltasten. Wristpad hat keine weiteren Berechtigungen und kein Internet.
@@ -67,9 +71,11 @@ cd android && ./gradlew assembleDebug
 
 1. **Verbindung zur Pebble-App:** Wristpad nutzt PebbleKit Classic. Bleibt auf der Uhr „Suche Handy …“ bzw. „Handy antwortet nicht“ stehen, liegt das Problem hier. Prüfe dann in der Pebble-App die Berechtigungen der Wristpad-Uhren-App.
 2. **Pfeiltasten in Readest:** Ob Readest auf die Steuerkreuz-Tasten reagiert, ist noch ungetestet. Notfalls „An den Rand tippen“ nehmen.
+3. **Zeiger auf dem DeX-Bildschirm:** Overlay und Klicks auf einem zweiten Bildschirm sind ungetestet. Klappt es nicht, weicht Wristpad auf den Handybildschirm aus, und die Uhr zeigt „Zeiger auf dem Handy“.
+4. **Latenz:** Die Uhr fasst Bewegungen zusammen, während eine Nachricht unterwegs ist. Bei langsamem Bluetooth springt der Zeiger deshalb in größeren Schritten.
 
 ## Ideen für später
 
-- Maus für DeX über einen eingeblendeten Zeiger (geht ebenfalls nur mit Bedienungshilfe)
+- Ziehen/Markieren mit dem Zeiger (Finger halten und bewegen)
 - Profile je App automatisch wählen
 - Blättern per Handgelenk-Flick

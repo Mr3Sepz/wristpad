@@ -10,12 +10,20 @@ object Protocol {
     const val KEY_CMD = 0
     const val KEY_ARG = 1
     const val KEY_STATUS = 3
+    const val KEY_DX = 4
+    const val KEY_DY = 5
 
     // Befehle Uhr -> Handy
     const val CMD_HELLO = 0
     const val CMD_NEXT = 1
     const val CMD_PREV = 2
-    const val CMD_KEY = 7   // Argument: eine der KEY_*-Konstanten
+    const val CMD_MOVE = 3        // Dx, Dy in Uhr-Pixeln
+    const val CMD_CLICK = 4
+    const val CMD_LONGCLICK = 5
+    const val CMD_SCROLL = 6      // Arg: 0 = hoch, 1 = runter
+    const val CMD_KEY = 7         // Arg: eine der KEY_*-Konstanten
+    const val CMD_MOUSE_ON = 8
+    const val CMD_MOUSE_OFF = 9
 
     // Argumente für CMD_KEY
     const val KEY_UP = 0

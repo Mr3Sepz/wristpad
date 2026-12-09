@@ -40,10 +40,12 @@ class ControlService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var prefs: Prefs
     private var link: PebbleLink? = null
+    private var cursor: Cursor? = null
 
     override fun onServiceConnected() {
         prefs = Prefs(this)
         link = PebbleLink(this, Protocol.WATCH_UUID, main, ::onWatchMessage).also { it.start() }
+        cursor = Cursor(this)
         instance = this
         link?.sendStatus("Bereit")
     }
@@ -59,6 +61,8 @@ class ControlService : AccessibilityService() {
     }
 
     private fun shutdown() {
+        cursor?.hide()
+        cursor = null
         link?.stop()
         link = null
         instance = null
@@ -79,6 +83,16 @@ class ControlService : AccessibilityService() {
         val cmd = (msg[Protocol.KEY_CMD] as? Long)?.toInt() ?: return
         val arg = (msg[Protocol.KEY_ARG] as? Long)?.toInt() ?: 0
 
+        // Mausbewegungen kommen sehr oft: schnell abarbeiten, ohne Status-Text.
+        if (cmd == Protocol.CMD_MOVE) {
+            val dx = (msg[Protocol.KEY_DX] as? Long)?.toInt() ?: 0
+            val dy = (msg[Protocol.KEY_DY] as? Long)?.toInt() ?: 0
+            val c = cursor ?: return
+            if (!c.visible && !showCursor()) return
+            c.move(dx, dy, prefs.mouseSensX10 / 10f)
+            return
+        }
+
         val (name, ok) = try {
             when (cmd) {
                 Protocol.CMD_HELLO -> {
@@ -88,6 +102,15 @@ class ControlService : AccessibilityService() {
                 Protocol.CMD_NEXT -> "Weiter" to page(next = true)
                 Protocol.CMD_PREV -> "Zurück" to page(next = false)
                 Protocol.CMD_KEY -> keyName(arg) to key(arg)
+                Protocol.CMD_MOUSE_ON -> "Zeiger an" to showCursor()
+                Protocol.CMD_MOUSE_OFF -> {
+                    cursor?.hide()
+                    "Zeiger aus" to true
+                }
+                Protocol.CMD_CLICK -> "Klick" to (showCursor() && cursor!!.click(long = false))
+                Protocol.CMD_LONGCLICK -> "Langer Druck" to (showCursor() && cursor!!.click(long = true))
+                Protocol.CMD_SCROLL -> (if (arg == 0) "Scrollen hoch" else "Scrollen runter") to
+                    (showCursor() && cursor!!.scroll(up = arg == 0))
                 else -> "Unbekannt ($cmd)" to false
             }
         } catch (e: Exception) {
@@ -97,6 +120,25 @@ class ControlService : AccessibilityService() {
 
         lastAction = if (ok) name else "$name – fehlgeschlagen"
         if (!ok) link?.sendStatus("$name ging nicht")
+    }
+
+    /** Zeiger einblenden (falls nötig) und der Uhr sagen, wo er ist. */
+    fun showCursor(): Boolean {
+        val c = cursor ?: return false
+        if (c.visible) return true
+        val ok = c.show(prefs.preferExternal)
+        link?.sendStatus(
+            when {
+                !ok -> "Zeiger nicht möglich"
+                c.onExternalDisplay -> "Zeiger auf externem Bildschirm"
+                else -> "Zeiger auf dem Handy"
+            }
+        )
+        return ok
+    }
+
+    fun hideCursor() {
+        cursor?.hide()
     }
 
     private fun page(next: Boolean): Boolean {
