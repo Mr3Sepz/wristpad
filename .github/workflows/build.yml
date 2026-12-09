@@ -44,28 +44,55 @@ jobs:
           path: watch/build/*.pbw
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Erstellt den Release für die versionName aus android/app/build.gradle.kts,
+    # sobald diese Version auf main landet (oder bei einem Tag v*).
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [android, watch]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
+      - name: Version bestimmen
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts)"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v5
+        if: steps.ver.outputs.exists == 'false'
         with:
           path: dist
       - name: Dateien umbenennen
+        if: steps.ver.outputs.exists == 'false'
         run: |
           mkdir out
-          cp dist/wristpad-android/*.apk "out/Wristpad-${GITHUB_REF_NAME}.apk"
-          cp dist/wristpad-watch/*.pbw "out/Wristpad-${GITHUB_REF_NAME}.pbw"
+          cp dist/wristpad-android/*.apk "out/Wristpad-${{ steps.ver.outputs.tag }}.apk"
+          cp dist/wristpad-watch/*.pbw "out/Wristpad-${{ steps.ver.outputs.tag }}.pbw"
       - uses: softprops/action-gh-release@v2
+        if: steps.ver.outputs.exists == 'false'
         with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Wristpad ${{ steps.ver.outputs.tag }}
           files: out/*
           prerelease: true
           body: |
-            Erster ungetesteter Prototyp.
+            Ungetesteter Prototyp.
 
-            - **Wristpad-${{ github.ref_name }}.apk**: Android-Companion (mit Debug-Schlüssel signiert, zum direkten Installieren)
-            - **Wristpad-${{ github.ref_name }}.pbw**: Uhren-App für Pebble Time 2, Pebble 2 Duo, Pebble 2, Pebble Time
+            - **Wristpad-${{ steps.ver.outputs.tag }}.apk**: Android-Companion (mit Debug-Schlüssel signiert, zum direkten Installieren)
+            - **Wristpad-${{ steps.ver.outputs.tag }}.pbw**: Uhren-App für Pebble Time 2, Pebble 2 Duo, Pebble 2, Pebble Time
 
             Einrichtung und bekannte Risiken: siehe README.
+
+            Neuer Release: `versionName` in `android/app/build.gradle.kts` erhöhen und auf main pushen.
