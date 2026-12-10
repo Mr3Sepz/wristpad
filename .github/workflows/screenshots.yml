@@ -33,7 +33,7 @@ jobs:
           out=../store/screenshots
           rm -rf "$out"; mkdir -p "$out"
           shoot() {  # $1 = Modus, $2 = Plattform
-            pebble install --emulator "$2" build/wristpad.pbw
+            pebble install --emulator "$2" "$(ls build/*.pbw | head -1)"
             pebble emu-time-format --emulator "$2" --format 24h || true
             pebble emu-set-time --emulator "$2" 10:09:00 || true
             sleep 4

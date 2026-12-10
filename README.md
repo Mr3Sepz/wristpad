@@ -34,7 +34,10 @@ Oben rechts zeigt die Uhren-App die aktuelle Uhrzeit, rechts stehen neben jeder 
 | Touch-Tap | rechts = weiter, links = zurück | OK | Klick (halten = langer Druck) |
 | Touch-Ziehen | nach links wischen = weiter | Pfeil in Wischrichtung | Zeiger bewegen |
 
-**Zur Maus:** Ohne Root kann eine App unter Android keinen echten Mauszeiger bewegen. Wristpad blendet deshalb einen eigenen Zeiger ein. Ein Klick ist ein kurzer Tipp an der Zeigerspitze. Für Apps sieht das wie ein Finger aus, nicht wie eine Maus: Es gibt keinen Hover und keinen Rechtsklick, dafür einen langen Druck. Ist ein externer Bildschirm (DeX) angeschlossen, erscheint der Zeiger dort (ab Android 11, abschaltbar). Nach 2 Minuten ohne Bewegung blendet er sich aus.
+**Zur Maus:** Es gibt zwei Wege, einstellbar in der Handy-App:
+
+- **Eigener Zeiger** (Standard): Wristpad blendet einen eigenen Zeiger ein; ein Klick ist ein kurzer Tipp an der Zeigerspitze (kein Hover, kein Rechtsklick, dafür langer Druck). Mit DeX erscheint er auf dem Monitor (ab Android 14 über `attachAccessibilityOverlayToDisplay`, sonst über ein Overlay-Fenster). Die App zeigt unter „Diagnose“, welche Bildschirme sie sieht und welcher Weg geklappt hat.
+- **Echter DeX-Mauszeiger (experimentell):** DeX kann den Handybildschirm als Touchpad nutzen. Wristpad legt dann einen virtuellen Finger auf dieses Touchpad und bewegt ihn wie deinen Finger auf der Uhr. Damit steuerst du den echten DeX-Zeiger mit Hover; Halten auf der Uhr ist ein Rechtsklick, Up/Down scrollen mit zwei Fingern.
 
 In der Handy-App stellst du ein, wie im Modus „Lesen“ umgeblättert wird:
 

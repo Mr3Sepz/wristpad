@@ -40,12 +40,22 @@ class ControlService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var prefs: Prefs
     private var link: PebbleLink? = null
-    private var cursor: Cursor? = null
+    private var overlay: Cursor? = null
+    private var touchpad: TouchpadMouse? = null
+    private var speedLevel = 1
+
+    /** Die gerade eingestellte Maus (eigener Zeiger oder DeX-Touchpad). */
+    private val mouse: Mouse?
+        get() = (if (prefs.mouseMethod == MouseMethod.TOUCHPAD) touchpad else overlay)
+            ?.also { it.speedLevel = speedLevel }
+
+    val mouseDiagnostics: String get() = mouse?.diagnostics ?: "–"
 
     override fun onServiceConnected() {
         prefs = Prefs(this)
         link = PebbleLink(this, Protocol.WATCH_UUID, main, ::onWatchMessage).also { it.start() }
-        cursor = Cursor(this)
+        overlay = Cursor(this, prefs)
+        touchpad = TouchpadMouse(this)
         instance = this
         link?.sendStatus("Bereit")
     }
@@ -61,8 +71,10 @@ class ControlService : AccessibilityService() {
     }
 
     private fun shutdown() {
-        cursor?.hide()
-        cursor = null
+        overlay?.hide()
+        touchpad?.hide()
+        overlay = null
+        touchpad = null
         link?.stop()
         link = null
         instance = null
@@ -87,9 +99,9 @@ class ControlService : AccessibilityService() {
         if (cmd == Protocol.CMD_MOVE) {
             val dx = (msg[Protocol.KEY_DX] as? Long)?.toInt() ?: 0
             val dy = (msg[Protocol.KEY_DY] as? Long)?.toInt() ?: 0
-            val c = cursor ?: return
-            if (!c.visible && !showCursor()) return
-            c.move(dx, dy, prefs.mouseSensX10 / 10f)
+            val m = mouse ?: return
+            if (!m.active && !showCursor()) return
+            m.move(dx, dy, prefs.mouseSensX10 / 10f)
             return
         }
 
@@ -104,25 +116,23 @@ class ControlService : AccessibilityService() {
                 Protocol.CMD_KEY -> keyName(arg) to key(arg)
                 Protocol.CMD_MOUSE_ON -> "Zeiger an" to showCursor()
                 Protocol.CMD_MOUSE_OFF -> {
-                    cursor?.hide()
+                    hideCursor()
                     "Zeiger aus" to true
                 }
                 Protocol.CMD_SPEED -> {
                     val level = arg.coerceIn(0, 2)
-                    cursor?.speedLevel = level
+                    speedLevel = level
                     val name = "Tempo: " + Protocol.SPEED_NAMES[level]
-                    val where = when {
-                        cursor?.visible != true -> ""
-                        cursor?.onExternalDisplay == true -> " · externer Bildschirm"
-                        else -> " · Handy"
-                    }
-                    link?.sendStatus(name + where)
+                    val m = mouse
+                    link?.sendStatus(if (m?.active == true) "$name · ${m.where}" else name)
                     name to true
                 }
-                Protocol.CMD_CLICK -> "Klick" to (showCursor() && cursor!!.click(long = false))
-                Protocol.CMD_LONGCLICK -> "Langer Druck" to (showCursor() && cursor!!.click(long = true))
+                Protocol.CMD_CLICK -> "Klick" to (showCursor() && mouse!!.click())
+                Protocol.CMD_LONGCLICK ->
+                    (if (prefs.mouseMethod == MouseMethod.TOUCHPAD) "Rechtsklick" else "Langer Druck") to
+                        (showCursor() && mouse!!.secondaryClick())
                 Protocol.CMD_SCROLL -> (if (arg == 0) "Scrollen hoch" else "Scrollen runter") to
-                    (showCursor() && cursor!!.scroll(up = arg == 0))
+                    (showCursor() && mouse!!.scroll(up = arg == 0))
                 else -> "Unbekannt ($cmd)" to false
             }
         } catch (e: Exception) {
@@ -136,21 +146,17 @@ class ControlService : AccessibilityService() {
 
     /** Zeiger einblenden (falls nötig) und der Uhr sagen, wo er ist. */
     fun showCursor(): Boolean {
-        val c = cursor ?: return false
-        if (c.visible) return true
-        val ok = c.show(prefs.preferExternal)
-        link?.sendStatus(
-            when {
-                !ok -> "Zeiger nicht möglich"
-                c.onExternalDisplay -> "Zeiger auf externem Bildschirm"
-                else -> "Zeiger auf dem Handy"
-            }
-        )
+        val m = mouse ?: return false
+        if (m.active) return true
+        val ok = m.show()
+        link?.sendStatus(if (ok) m.where else "Zeiger nicht möglich")
         return ok
     }
 
+    /** Beide Wege ausschalten (z. B. beim Umstellen der Methode). */
     fun hideCursor() {
-        cursor?.hide()
+        overlay?.hide()
+        touchpad?.hide()
     }
 
     private fun page(next: Boolean): Boolean {

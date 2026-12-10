@@ -37,6 +37,8 @@ class MainActivity : Activity() {
     private lateinit var step2: StepRow
     private lateinit var step1Help: View
     private lateinit var lastAction: TextView
+    private lateinit var mouseInfo: TextView
+    private lateinit var touchpadHelp: View
     private val ui = Handler(Looper.getMainLooper())
     private val refresher = object : Runnable {
         override fun run() {
@@ -109,11 +111,40 @@ class MainActivity : Activity() {
 
         // ---------- Maus ----------
         root.addView(card("Maus", "Modus „Maus“ auf der Uhr (Touchscreen)") {
+            val methods = RadioGroup(context)
+            MouseMethod.entries.forEach { m ->
+                methods.addView(RadioButton(context).apply {
+                    id = View.generateViewId()
+                    text = m.label
+                    textSize = 15f
+                    setTextColor(color(R.color.text))
+                    buttonTintList = ColorStateList.valueOf(color(R.color.accent))
+                    isChecked = prefs.mouseMethod == m
+                    setOnCheckedChangeListener { _, checked ->
+                        if (checked) {
+                            ControlService.instance?.hideCursor()
+                            prefs.mouseMethod = m
+                        }
+                    }
+                })
+            }
+            addView(methods)
+            touchpadHelp = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rounded(color(R.color.accent_soft), 14)
+                setPadding(dp(14), dp(12), dp(14), dp(10))
+                addView(body(
+                    "So geht's mit dem echten DeX-Zeiger:\n" +
+                        "1. DeX am Monitor starten.\n" +
+                        "2. Auf dem Handy die DeX-Benachrichtigung öffnen und „Handy als Touchpad verwenden“ wählen.\n" +
+                        "3. Auf der Uhr in den Modus „Maus“ wechseln.\n" +
+                        "Wristpad legt dann einen virtuellen Finger auf das Touchpad. Halten auf der Uhr ist " +
+                        "ein Rechtsklick, Up/Down scrollen mit zwei Fingern. Das Handy dabei nicht berühren."
+                ))
+            }.also { addView(it, marginTop(8)) }
             addView(body(
-                "Wristpad blendet einen eigenen Zeiger ein. Ein Klick ist ein kurzer Tipp an der " +
-                    "Zeigerspitze, Halten ein langer Druck. Auf der Uhr wechselt ein Doppelklick auf " +
-                    "Select das Tempo: präzise, normal, schnell."
-            ))
+                "Auf der Uhr wechselt ein Doppelklick auf Select das Tempo: präzise, normal, schnell."
+            ), marginTop(8))
             addView(checkBox(
                 "Zeiger auf externem Bildschirm (DeX), wenn angeschlossen",
                 prefs.preferExternal,
@@ -126,7 +157,7 @@ class MainActivity : Activity() {
                 prefs.mouseSensX10 = it
             })
             addView(buttonRow(
-                primaryButton("Zeiger anzeigen") {
+                primaryButton("Zeiger testen") {
                     val svc = ControlService.instance
                     when {
                         svc == null -> toast("Erst die Bedienungshilfe einschalten.")
@@ -135,6 +166,7 @@ class MainActivity : Activity() {
                 },
                 secondaryButton("Ausblenden") { ControlService.instance?.hideCursor() },
             ))
+            mouseInfo = caption("").also { addView(it, marginTop(10)) }
         })
 
         // ---------- Test ----------
@@ -190,6 +222,8 @@ class MainActivity : Activity() {
             )
         }
         lastAction.text = "Letzte Aktion: " + ControlService.lastAction
+        touchpadHelp.visibility = if (prefs.mouseMethod == MouseMethod.TOUCHPAD) View.VISIBLE else View.GONE
+        mouseInfo.text = "Diagnose\n" + (ControlService.instance?.mouseDiagnostics ?: "Bedienungshilfe aus")
     }
 
     private fun test(cmd: Int) {

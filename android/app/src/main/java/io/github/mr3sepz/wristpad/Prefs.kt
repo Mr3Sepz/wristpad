@@ -10,6 +10,12 @@ enum class PageMethod(val label: String) {
     ARROWS("Pfeiltasten links/rechts (ab Android 13)"),
 }
 
+/** Wie wird im Modus „Maus“ gesteuert? */
+enum class MouseMethod(val label: String) {
+    OVERLAY("Eigener Zeiger (Handy oder DeX-Bildschirm)"),
+    TOUCHPAD("Echter DeX-Mauszeiger über das DeX-Touchpad (experimentell)"),
+}
+
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("wristpad", Context.MODE_PRIVATE)
 
@@ -36,6 +42,11 @@ class Prefs(context: Context) {
     var preferExternal: Boolean
         get() = sp.getBoolean("preferExternal", true)
         set(v) = sp.edit().putBoolean("preferExternal", v).apply()
+
+    var mouseMethod: MouseMethod
+        get() = runCatching { MouseMethod.valueOf(sp.getString("mouseMethod", null) ?: "") }
+            .getOrDefault(MouseMethod.OVERLAY)
+        set(v) = sp.edit().putString("mouseMethod", v.name).apply()
 
     companion object {
         val arrowsSupported: Boolean get() = Build.VERSION.SDK_INT >= 33
