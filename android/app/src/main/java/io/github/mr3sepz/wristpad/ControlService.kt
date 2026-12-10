@@ -114,6 +114,12 @@ class ControlService : AccessibilityService() {
                 Protocol.CMD_NEXT -> "Weiter" to page(next = true)
                 Protocol.CMD_PREV -> "Zurück" to page(next = false)
                 Protocol.CMD_KEY -> keyName(arg) to key(arg)
+                Protocol.CMD_SYSTEM -> when (arg) {
+                    Protocol.SYS_BACK -> "Zurück" to performGlobalAction(GLOBAL_ACTION_BACK)
+                    Protocol.SYS_HOME -> "Home" to performGlobalAction(GLOBAL_ACTION_HOME)
+                    Protocol.SYS_RECENTS -> "Letzte Apps" to performGlobalAction(GLOBAL_ACTION_RECENTS)
+                    else -> "Taste $arg" to false
+                }
                 Protocol.CMD_MOUSE_ON -> "Zeiger an" to showCursor()
                 Protocol.CMD_MOUSE_OFF -> {
                     hideCursor()

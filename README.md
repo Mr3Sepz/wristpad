@@ -24,15 +24,15 @@ Im [neuesten Release](https://github.com/Mr3Sepz/wristpad/releases) liegen:
 
 ## Bedienung (Uhr)
 
-Oben rechts zeigt die Uhren-App die aktuelle Uhrzeit, rechts stehen neben jeder Taste ihre Funktion, unten der Verbindungsstatus. **Select lang** schaltet weiter: Lesen → Pfeile → Maus (Maus nur bei Uhren mit Touchscreen).
+Oben rechts zeigt die Uhren-App die aktuelle Uhrzeit, rechts stehen neben jeder Taste ihre Funktion, unten der Verbindungsstatus. **Select lang** schaltet weiter: Lesen → Pfeile → Android → Maus (Maus nur bei Uhren mit Touchscreen).
 
-| | Lesen | Pfeile | Maus |
-|---|---|---|---|
-| Up | zurück | hoch (lang: links) | scrollen hoch (halten = wiederholen) |
-| Down | weiter | runter (lang: rechts) | scrollen runter |
-| Select | weiter | OK | Klick (doppelt: Tempo präzise/normal/schnell) |
-| Touch-Tap | rechts = weiter, links = zurück | OK | Klick (halten = langer Druck) |
-| Touch-Ziehen | nach links wischen = weiter | Pfeil in Wischrichtung | Zeiger bewegen |
+| | Lesen | Pfeile | Android | Maus |
+|---|---|---|---|---|
+| Up | zurück | hoch (lang: links) | Zurück | scrollen hoch (halten = wiederholen) |
+| Down | weiter | runter (lang: rechts) | Letzte Apps | scrollen runter |
+| Select | weiter | OK | Home | Klick (doppelt: Tempo präzise/normal/schnell) |
+| Touch-Tap | rechts = weiter, links = zurück | OK | Home | Klick (halten = langer Druck) |
+| Touch-Ziehen | nach links wischen = weiter | Pfeil in Wischrichtung | nach rechts = Zurück, nach oben = Letzte Apps | Zeiger bewegen |
 
 **Zur Maus:** Es gibt zwei Wege, einstellbar in der Handy-App:
 
@@ -54,6 +54,7 @@ Tasten / Touch                     ControlService (Bedienungshilfe)
   → AppMessage {Cmd, Arg}  ─────▶    ├─ PebbleLink: empfängt per PebbleKit Classic
                                      ├─ dispatchGesture: Tippen / Wischen / Klick am Zeiger
                                      ├─ performGlobalAction(DPAD_*): Pfeiltasten
+                                     ├─ performGlobalAction(BACK/HOME/RECENTS): Android-Tasten
                                      └─ Cursor: Overlay-Zeiger, auch auf DeX-Bildschirm
 ```
 

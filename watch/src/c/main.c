@@ -13,6 +13,10 @@
  *   Up = hoch, Down = runter, Up lang = links, Down lang = rechts, Select = OK
  *   Touch: in eine Richtung wischen = Pfeil in diese Richtung, Tap = OK
  *
+ * Modus ANDROID (die drei Android-Tasten)
+ *   Up = Zurück, Select = Startseite (Home), Down = Letzte Apps
+ *   Touch: nach rechts wischen = Zurück, Tap = Home, nach oben wischen = Letzte Apps
+ *
  * Modus MAUS (nur mit Touchscreen, z. B. Pebble Time 2)
  *   Finger ziehen = Zeiger bewegen, Tap = Klick, Tap halten = langer Druck
  *   Select = Klick, Select doppelt = Tempo (präzise / normal / schnell),
@@ -38,20 +42,23 @@ enum {
   CMD_MOUSE_ON = 8,
   CMD_MOUSE_OFF = 9,
   CMD_SPEED = 10,      /* Arg: 0 = präzise, 1 = normal, 2 = schnell */
+  CMD_SYSTEM = 11,     /* Arg: SYS_* */
 };
+
+enum { SYS_BACK = 0, SYS_HOME = 1, SYS_RECENTS = 2 };
 
 enum { KEY_UP = 0, KEY_DOWN = 1, KEY_LEFT = 2, KEY_RIGHT = 3, KEY_OK = 4 };
 
-typedef enum { MODE_READ = 0, MODE_ARROWS = 1, MODE_MOUSE = 2 } Mode;
+typedef enum { MODE_READ = 0, MODE_ARROWS = 1, MODE_SYSTEM = 2, MODE_MOUSE = 3 } Mode;
 
 #if defined(PBL_TOUCH)
-#define MODE_COUNT 3
+#define MODE_COUNT 4
 #else
-#define MODE_COUNT 2
+#define MODE_COUNT 3
 #endif
 
 #define SPEED_COUNT 3
-#define PERSIST_MODE 1
+#define PERSIST_MODE 3          /* bis 0.4: Schlüssel 1 mit anderer Modus-Nummerierung */
 #define PERSIST_SPEED 2
 
 #define TAP_SLOP_PX 8          /* ab dieser Strecke ist es kein Tap mehr */
@@ -227,6 +234,12 @@ static void prv_key(uint8_t key, int button) {
   prv_feedback(names[key], button);
 }
 
+static void prv_system(uint8_t which, int button) {
+  static const char *names[] = { "Zurück", "Home", "Letzte Apps" };
+  prv_enqueue(CMD_SYSTEM, which);
+  prv_feedback(names[which], button);
+}
+
 static void prv_click_config(void *ctx);
 
 static void prv_set_mode(Mode m) {
@@ -260,6 +273,7 @@ static void prv_up(ClickRecognizerRef r, void *ctx) {
   switch (s_mode) {
     case MODE_READ: prv_page(false, BUTTON_ID_UP); break;
     case MODE_ARROWS: prv_key(KEY_UP, BUTTON_ID_UP); break;
+    case MODE_SYSTEM: prv_system(SYS_BACK, BUTTON_ID_UP); break;
     case MODE_MOUSE: prv_enqueue(CMD_SCROLL, 0); prv_feedback("scrollen", BUTTON_ID_UP); break;
   }
 }
@@ -268,6 +282,7 @@ static void prv_down(ClickRecognizerRef r, void *ctx) {
   switch (s_mode) {
     case MODE_READ: prv_page(true, BUTTON_ID_DOWN); break;
     case MODE_ARROWS: prv_key(KEY_DOWN, BUTTON_ID_DOWN); break;
+    case MODE_SYSTEM: prv_system(SYS_RECENTS, BUTTON_ID_DOWN); break;
     case MODE_MOUSE: prv_enqueue(CMD_SCROLL, 1); prv_feedback("scrollen", BUTTON_ID_DOWN); break;
   }
 }
@@ -284,6 +299,7 @@ static void prv_select(ClickRecognizerRef r, void *ctx) {
   switch (s_mode) {
     case MODE_READ: prv_page(true, BUTTON_ID_SELECT); break;
     case MODE_ARROWS: prv_key(KEY_OK, BUTTON_ID_SELECT); break;
+    case MODE_SYSTEM: prv_system(SYS_HOME, BUTTON_ID_SELECT); break;
     case MODE_MOUSE: prv_enqueue(CMD_CLICK, 0); prv_feedback("Klick", BUTTON_ID_SELECT); break;
   }
 }
@@ -382,6 +398,10 @@ static void prv_touch_handler(const TouchEvent *e, void *ctx) {
         } else if (abs(dy) >= SWIPE_MIN_PX) {
           prv_key(dy > 0 ? KEY_DOWN : KEY_UP, -1);
         }
+      } else if (s_mode == MODE_SYSTEM) {
+        if (tap) prv_system(SYS_HOME, -1);
+        else if (dx >= SWIPE_MIN_PX && abs(dx) >= abs(dy)) prv_system(SYS_BACK, -1);   /* wie die Zurück-Geste */
+        else if (dy <= -SWIPE_MIN_PX && abs(dy) > abs(dx)) prv_system(SYS_RECENTS, -1);
       } else if (tap) {
         bool long_press = prv_now_ms() - s_touch_start_ms >= LONG_TAP_MS;
         prv_enqueue(long_press ? CMD_LONGCLICK : CMD_CLICK, 0);
@@ -402,6 +422,7 @@ static GColor prv_mode_color(void) {
 #if defined(PBL_COLOR)
   switch (s_mode) {
     case MODE_ARROWS: return GColorCobaltBlue;
+    case MODE_SYSTEM: return GColorImperialPurple;
     case MODE_MOUSE: return GColorIslamicGreen;
     default: return GColorJazzberryJam;
   }
@@ -438,6 +459,18 @@ static void prv_draw_mode_icon(GContext *ctx, int cx, int cy, int s) {
       graphics_draw_line(ctx, GPoint(cx - s + s / 4, y), GPoint(cx - s / 4, y));
       graphics_draw_line(ctx, GPoint(cx + s / 4, y), GPoint(cx + s - s / 4, y));
     }
+    graphics_context_set_stroke_width(ctx, 1);
+  } else if (s_mode == MODE_SYSTEM) {
+    /* Die drei Android-Tasten: ‹  ○  ▢ auf einer Leiste */
+    graphics_fill_rect(ctx, GRect(cx - s, cy - s / 2, 2 * s, s), 6, GCornersAll);
+    graphics_context_set_stroke_color(ctx, GColorWhite);
+    graphics_context_set_stroke_width(ctx, 2);
+    int u = s * 2 / 3;
+    int r = s / 5 + 1;
+    graphics_draw_line(ctx, GPoint(cx - u + r / 2, cy - r), GPoint(cx - u - r / 2, cy));
+    graphics_draw_line(ctx, GPoint(cx - u - r / 2, cy), GPoint(cx - u + r / 2, cy + r));
+    graphics_draw_circle(ctx, GPoint(cx, cy), r);
+    graphics_draw_rect(ctx, GRect(cx + u - r, cy - r, 2 * r, 2 * r));
     graphics_context_set_stroke_width(ctx, 1);
   } else if (s_mode == MODE_ARROWS) {
     /* Steuerkreuz */
@@ -506,7 +539,7 @@ static void prv_draw(Layer *layer, GContext *ctx) {
   GRect b = layer_get_bounds(layer);
   int W = b.size.w, H = b.size.h;
   bool narrow = W < 180;
-  static const char *titles[] = { "Lesen", "Pfeile", "Maus" };
+  static const char *titles[] = { "Lesen", "Pfeile", "Android", "Maus" };
 
   /* Hintergrund */
   graphics_context_set_fill_color(ctx, GColorWhite);
@@ -564,6 +597,9 @@ static void prv_draw(Layer *layer, GContext *ctx) {
     case MODE_ARROWS:
       up = "hoch"; sel = "OK"; down = "runter";
       up_sub = "lang: links"; down_sub = "lang: rechts";
+      break;
+    case MODE_SYSTEM:
+      up = "Zurück"; sel = "Home"; down = "Letzte Apps";
       break;
     case MODE_MOUSE:
       up = "scrollen"; sel = "Klick"; down = "scrollen";
@@ -654,7 +690,10 @@ static void prv_init(void) {
   s_mode = (Mode)(SHOT_MODE < MODE_COUNT ? SHOT_MODE : 0);
   s_conn = CONN_OK;
   strncpy(s_status, "Verbunden", sizeof(s_status) - 1);
-  strncpy(s_last, s_mode == MODE_READ ? "weiter" : (s_mode == MODE_ARROWS ? "rechts" : ""), sizeof(s_last) - 1);
+  {
+    static const char *demo[] = { "weiter", "rechts", "Home", "" };
+    strncpy(s_last, demo[s_mode], sizeof(s_last) - 1);
+  }
 #endif
 
   app_message_register_inbox_received(prv_inbox_received);

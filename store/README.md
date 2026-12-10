@@ -20,14 +20,15 @@ Die Grafiken erzeugt `tools/make_icons.py`, die Screenshots die Action „Store-
 
 ## Description (English)
 
-**Turn pages, press arrow keys and move a pointer on your Android phone – right from your wrist.**
+**Turn pages, press arrow keys, use Back/Home/Recents and move a pointer on your Android phone – right from your wrist.**
 
 Wristpad turns your Pebble into a small remote for your phone. Read e-books in Readest (or any other reading app) without touching the screen, navigate apps with arrow keys, or steer a pointer on your phone or Samsung DeX.
 
-**Three modes** (long-press Select to switch):
+**Four modes** (long-press Select to switch):
 
 - **Read** – Up goes back, Down and Select turn the page. On a Pebble Time 2 you can also tap the left or right half of the screen or swipe.
 - **Arrows** – Up/Down for up/down, long-press for left/right, Select for OK. Swipe on the touchscreen to send an arrow in that direction.
+- **Android** – the three navigation buttons: Up = Back, Select = Home, Down = Recent apps.
 - **Mouse** (touchscreen watches) – drag your finger to move a pointer, tap to click, hold for a long press, Up/Down to scroll. Double-click Select to switch speed: precise, normal, fast.
 
 **You need the free Wristpad companion app for Android** (no root, no computer, no ADB):
@@ -43,10 +44,11 @@ Open source – feedback and ideas welcome on GitHub.
 
 Wristpad macht die Pebble zur kleinen Fernbedienung fürs Handy. E-Books in Readest (oder jeder anderen Lese-App) lesen, ohne den Bildschirm anzufassen, Apps mit Pfeiltasten bedienen oder einen Zeiger auf dem Handy oder in Samsung DeX bewegen.
 
-**Drei Modi** (Select lang drücken zum Wechseln):
+**Vier Modi** (Select lang drücken zum Wechseln):
 
 - **Lesen** – Up blättert zurück, Down und Select blättern weiter. Auf der Pebble Time 2 geht das auch per Tippen auf die linke oder rechte Bildschirmhälfte oder per Wischen.
 - **Pfeile** – Up/Down für hoch/runter, lang gedrückt links/rechts, Select für OK. Auf dem Touchscreen in eine Richtung wischen.
+- **Android** – die drei Navigationstasten: Up = Zurück, Select = Startseite, Down = Letzte Apps.
 - **Maus** (Uhren mit Touchscreen) – Finger ziehen bewegt den Zeiger, Tippen klickt, Halten ist ein langer Druck, Up/Down scrollen. Doppelklick auf Select wechselt das Tempo: präzise, normal, schnell.
 
 **Dazu brauchst du die kostenlose Wristpad-App für Android** (kein Root, kein Computer, kein ADB):
@@ -55,6 +57,10 @@ https://github.com/Mr3Sepz/wristpad/releases
 Die Android-App arbeitet als Bedienungshilfe: Sie tippt an den Bildschirmrand, wischt oder sendet Pfeiltasten – nur wenn du auf der Uhr eine Taste drückst. Sie liest keine Bildschirminhalte und hat keinen Internetzugriff. Pfeiltasten brauchen Android 13 oder neuer, der Zeiger auf einem externen Bildschirm (DeX) Android 11 oder neuer.
 
 Open Source – Rückmeldungen und Ideen gern auf GitHub.
+
+## Release notes 0.5.0
+
+- New mode „Android“: Back, Home and Recent apps from the watch
 
 ## Release notes 0.4.0
 

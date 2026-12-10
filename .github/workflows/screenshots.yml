@@ -39,12 +39,12 @@ jobs:
             sleep 4
             pebble screenshot --emulator "$2" --no-open "$out/$2-$1.png"
           }
-          for mode in 0 1 2; do
+          for mode in 0 1 2 3; do
             SHOT_MODE=$mode pebble build
-            names=(lesen pfeile maus)
+            names=(lesen pfeile android maus)
             for p in emery basalt diorite flint; do
               # Den Maus-Modus gibt es nur mit Touchscreen (emery).
-              if [ $mode = 2 ] && [ $p != emery ]; then continue; fi
+              if [ $mode = 3 ] && [ $p != emery ]; then continue; fi
               timeout 180 xvfb-run -a bash -c "$(declare -f shoot); out=$out; shoot ${names[$mode]} $p" || echo "::warning::Screenshot $p/$mode fehlgeschlagen"
             done
             pebble kill || true

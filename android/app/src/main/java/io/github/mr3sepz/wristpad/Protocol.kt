@@ -25,6 +25,12 @@ object Protocol {
     const val CMD_MOUSE_ON = 8
     const val CMD_MOUSE_OFF = 9
     const val CMD_SPEED = 10      // Arg: 0 = präzise, 1 = normal, 2 = schnell
+    const val CMD_SYSTEM = 11     // Arg: SYS_*
+
+    // Argumente für CMD_SYSTEM: die drei Android-Tasten
+    const val SYS_BACK = 0
+    const val SYS_HOME = 1
+    const val SYS_RECENTS = 2
 
     // Argumente für CMD_KEY
     const val KEY_UP = 0
