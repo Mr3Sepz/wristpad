@@ -599,7 +599,7 @@ static void prv_draw(Layer *layer, GContext *ctx) {
       up_sub = "lang: links"; down_sub = "lang: rechts";
       break;
     case MODE_SYSTEM:
-      up = "Zurück"; sel = "Home"; down = "Letzte Apps";
+      up = "Zurück"; sel = "Home"; down = narrow ? "Letzte" : "Letzte Apps";
       break;
     case MODE_MOUSE:
       up = "scrollen"; sel = "Klick"; down = "scrollen";
