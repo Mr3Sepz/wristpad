@@ -570,6 +570,8 @@ static void prv_draw(Layer *layer, GContext *ctx) {
       sel_sub = "2x: Tempo";
       break;
   }
+  /* Schmale Uhren: kein Hinweis unter „Select“, sonst überlappen die Fähnchen. */
+  if (narrow) sel_sub = NULL;
   int y_up = head + (narrow ? 24 : 32);
   int y_sel = (head + fy) / 2 + 4;
   int y_down = fy - (narrow ? 24 : 32);
