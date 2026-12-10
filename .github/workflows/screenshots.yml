@@ -1,0 +1,66 @@
+name: Store-Screenshots
+
+# Baut die Uhren-App im Screenshot-Modus (SHOT_MODE), startet den Emulator
+# für jede Plattform und legt die Bilder unter store/screenshots/ ab.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'watch/**'
+      - '.github/workflows/screenshots.yml'
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Emulator-Abhängigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libsdl2-2.0-0 libsdl1.2debian libfdt1 libpixman-1-0 libglib2.0-0 libpulse0 xvfb
+      - name: Pebble SDK installieren
+        run: |
+          uv tool install pebble-tool --python 3.13
+          yes | pebble sdk install latest
+      - name: Screenshots aufnehmen
+        working-directory: watch
+        run: |
+          set -x
+          out=../store/screenshots
+          rm -rf "$out"; mkdir -p "$out"
+          shoot() {  # $1 = Modus, $2 = Plattform
+            pebble install --emulator "$2" build/wristpad.pbw
+            pebble emu-time-format --emulator "$2" --format 24h || true
+            pebble emu-set-time --emulator "$2" 10:09:00 || true
+            sleep 4
+            pebble screenshot --emulator "$2" --no-open "$out/$2-$1.png"
+          }
+          for mode in 0 1 2; do
+            SHOT_MODE=$mode pebble build
+            names=(lesen pfeile maus)
+            for p in emery basalt diorite flint; do
+              # Den Maus-Modus gibt es nur mit Touchscreen (emery).
+              if [ $mode = 2 ] && [ $p != emery ]; then continue; fi
+              timeout 180 xvfb-run -a bash -c "$(declare -f shoot); out=$out; shoot ${names[$mode]} $p" || echo "::warning::Screenshot $p/$mode fehlgeschlagen"
+            done
+            pebble kill || true
+          done
+          ls -la "$out"
+      - name: Screenshots einchecken
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add store/screenshots
+          if git diff --cached --quiet; then echo "Keine Änderungen"; exit 0; fi
+          git commit -m "Store-Screenshots aktualisieren"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: store-screenshots
+          path: store/screenshots

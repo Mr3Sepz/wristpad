@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="accent">#FFFF5596</color>
+    <color name="accent_soft">#33FF5596</color>
+    <color name="bg">#FF121016</color>
+    <color name="card">#FF1E1A22</color>
+    <color name="card_stroke">#1FFFFFFF</color>
+    <color name="text">#FFF2EEF4</color>
+    <color name="text2">#FFA9A1AE</color>
+    <color name="ok">#FF4CD38A</color>
+    <color name="bad">#FFFF6B6B</color>
+    <color name="neutral">#FF5A5360</color>
+</resources>

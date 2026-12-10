@@ -107,6 +107,18 @@ class ControlService : AccessibilityService() {
                     cursor?.hide()
                     "Zeiger aus" to true
                 }
+                Protocol.CMD_SPEED -> {
+                    val level = arg.coerceIn(0, 2)
+                    cursor?.speedLevel = level
+                    val name = "Tempo: " + Protocol.SPEED_NAMES[level]
+                    val where = when {
+                        cursor?.visible != true -> ""
+                        cursor?.onExternalDisplay == true -> " · externer Bildschirm"
+                        else -> " · Handy"
+                    }
+                    link?.sendStatus(name + where)
+                    name to true
+                }
                 Protocol.CMD_CLICK -> "Klick" to (showCursor() && cursor!!.click(long = false))
                 Protocol.CMD_LONGCLICK -> "Langer Druck" to (showCursor() && cursor!!.click(long = true))
                 Protocol.CMD_SCROLL -> (if (arg == 0) "Scrollen hoch" else "Scrollen runter") to

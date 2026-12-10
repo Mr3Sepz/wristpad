@@ -24,13 +24,13 @@ Im [neuesten Release](https://github.com/Mr3Sepz/wristpad/releases) liegen:
 
 ## Bedienung (Uhr)
 
-Oben rechts zeigt die Uhren-App die aktuelle Uhrzeit. **Select lang** schaltet weiter: Lesen → Pfeile → Maus (Maus nur bei Uhren mit Touchscreen).
+Oben rechts zeigt die Uhren-App die aktuelle Uhrzeit, rechts stehen neben jeder Taste ihre Funktion, unten der Verbindungsstatus. **Select lang** schaltet weiter: Lesen → Pfeile → Maus (Maus nur bei Uhren mit Touchscreen).
 
 | | Lesen | Pfeile | Maus |
 |---|---|---|---|
 | Up | zurück | hoch (lang: links) | scrollen hoch (halten = wiederholen) |
 | Down | weiter | runter (lang: rechts) | scrollen runter |
-| Select | weiter | OK | Klick |
+| Select | weiter | OK | Klick (doppelt: Tempo präzise/normal/schnell) |
 | Touch-Tap | rechts = weiter, links = zurück | OK | Klick (halten = langer Druck) |
 | Touch-Ziehen | nach links wischen = weiter | Pfeil in Wischrichtung | Zeiger bewegen |
 
@@ -55,6 +55,10 @@ Tasten / Touch                     ControlService (Bedienungshilfe)
 ```
 
 Die Handy-App besteht praktisch nur aus einer Bedienungshilfe. Unter Android ist das der einzige Weg ohne Root oder ADB, um in anderen Apps Eingaben auszulösen. Seit Android 13 dürfen Bedienungshilfen auch Steuerkreuz-Tasten senden (`GLOBAL_ACTION_DPAD_*`). Darüber laufen die Pfeiltasten. Wristpad hat keine weiteren Berechtigungen und kein Internet.
+
+## Store-Eintrag
+
+Texte, Icons, Banner und Screenshots für den Pebble Appstore liegen in [`store/`](store/README.md). Icons erzeugt `tools/make_icons.py`, Screenshots die Action „Store-Screenshots“ im Emulator.
 
 ## Bauen
 

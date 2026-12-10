@@ -24,6 +24,7 @@ object Protocol {
     const val CMD_KEY = 7         // Arg: eine der KEY_*-Konstanten
     const val CMD_MOUSE_ON = 8
     const val CMD_MOUSE_OFF = 9
+    const val CMD_SPEED = 10      // Arg: 0 = präzise, 1 = normal, 2 = schnell
 
     // Argumente für CMD_KEY
     const val KEY_UP = 0
@@ -31,4 +32,6 @@ object Protocol {
     const val KEY_LEFT = 2
     const val KEY_RIGHT = 3
     const val KEY_OK = 4
+
+    val SPEED_NAMES = arrayOf("präzise", "normal", "schnell")
 }

@@ -15,9 +15,13 @@
  *
  * Modus MAUS (nur mit Touchscreen, z. B. Pebble Time 2)
  *   Finger ziehen = Zeiger bewegen, Tap = Klick, Tap halten = langer Druck
- *   Select = Klick, Up/Down = scrollen (halten wiederholt)
+ *   Select = Klick, Select doppelt = Tempo (präzise / normal / schnell),
+ *   Up/Down = scrollen (halten wiederholt)
  *
- * Select lang wechselt den Modus.
+ * Select lang wechselt den Modus. Modus und Tempo bleiben gespeichert.
+ *
+ * Für Store-Screenshots kann man mit SHOT_MODE=<0|1|2> bauen: Dann startet
+ * die App im gewünschten Modus mit Beispiel-Status und sendet nichts.
  */
 #include <pebble.h>
 
@@ -33,6 +37,7 @@ enum {
   CMD_KEY = 7,
   CMD_MOUSE_ON = 8,
   CMD_MOUSE_OFF = 9,
+  CMD_SPEED = 10,      /* Arg: 0 = präzise, 1 = normal, 2 = schnell */
 };
 
 enum { KEY_UP = 0, KEY_DOWN = 1, KEY_LEFT = 2, KEY_RIGHT = 3, KEY_OK = 4 };
@@ -45,18 +50,31 @@ typedef enum { MODE_READ = 0, MODE_ARROWS = 1, MODE_MOUSE = 2 } Mode;
 #define MODE_COUNT 2
 #endif
 
+#define SPEED_COUNT 3
+#define PERSIST_MODE 1
+#define PERSIST_SPEED 2
+
 #define TAP_SLOP_PX 8          /* ab dieser Strecke ist es kein Tap mehr */
 #define SWIPE_MIN_PX 25        /* Mindeststrecke fürs Wischen */
 #define LONG_TAP_MS 550        /* Tap so lange halten = langer Druck */
 #define RETRY_MS 150           /* Wartezeit nach fehlgeschlagenem Senden */
+#define FLASH_MS 180           /* so lange leuchtet die gedrückte Taste auf */
 #define QUEUE_LEN 8
+
+typedef enum { CONN_SEARCHING, CONN_OK, CONN_ERROR } Conn;
 
 static Window *s_window;
 static Layer *s_canvas;
 static Mode s_mode = MODE_READ;
+static int s_speed = 1;
+static Conn s_conn = CONN_SEARCHING;
 static char s_status[64] = "Suche Handy ...";
 static char s_last[24] = "";
 static char s_time[8] = "";
+static int s_flash = -1;              /* ButtonId, die gerade aufleuchtet */
+static AppTimer *s_flash_timer;
+
+static const char *const SPEED_NAMES[] = { "präzise", "normal", "schnell" };
 
 /* ---------- Senden: Warteschlange + aufsummierte Mausbewegung ---------- */
 
@@ -76,6 +94,9 @@ static AppTimer *s_retry_timer;
 static void prv_pump(void);
 
 static void prv_enqueue(uint8_t cmd, uint8_t arg) {
+#ifdef SHOT_MODE
+  return;
+#endif
   if (s_q_count >= QUEUE_LEN) {
     /* Voll: ältesten Befehl verwerfen, damit die Uhr nicht hängt. */
     s_q_head = (s_q_head + 1) % QUEUE_LEN;
@@ -139,12 +160,17 @@ static void prv_retry_cb(void *ctx) {
 
 static void prv_outbox_sent(DictionaryIterator *it, void *ctx) {
   s_outbox_busy = false;
+  if (s_conn != CONN_OK) {
+    s_conn = CONN_OK;
+    layer_mark_dirty(s_canvas);
+  }
   prv_pump();
 }
 
 static void prv_outbox_failed(DictionaryIterator *it, AppMessageResult reason, void *ctx) {
   s_outbox_busy = false;
-  snprintf(s_status, sizeof(s_status), "Handy antwortet nicht (%d)", (int)reason);
+  s_conn = CONN_ERROR;
+  strncpy(s_status, "Handy-App antwortet nicht", sizeof(s_status) - 1);
   layer_mark_dirty(s_canvas);
   if (!s_retry_timer) s_retry_timer = app_timer_register(RETRY_MS, prv_retry_cb, NULL);
 }
@@ -154,6 +180,7 @@ static void prv_inbox_received(DictionaryIterator *it, void *ctx) {
   if (t && t->type == TUPLE_CSTRING) {
     strncpy(s_status, t->value->cstring, sizeof(s_status) - 1);
     s_status[sizeof(s_status) - 1] = '\0';
+    s_conn = CONN_OK;
     layer_mark_dirty(s_canvas);
   }
 }
@@ -169,31 +196,47 @@ static void prv_tick(struct tm *t, TimeUnits changed) {
   prv_update_time();
 }
 
-/* ---------- Aktionen ---------- */
+/* ---------- Rückmeldung ---------- */
 
-static void prv_show(const char *what) {
-  strncpy(s_last, what, sizeof(s_last) - 1);
-  s_last[sizeof(s_last) - 1] = '\0';
+static void prv_flash_end(void *ctx) {
+  s_flash_timer = NULL;
+  s_flash = -1;
   layer_mark_dirty(s_canvas);
 }
 
-static void prv_page(bool next) {
-  prv_enqueue(next ? CMD_NEXT : CMD_PREV, 0);
-  prv_show(next ? "weiter >" : "< zurück");
+/* Zeigt die Aktion an und lässt die passende Tastenbeschriftung kurz aufleuchten. */
+static void prv_feedback(const char *what, int button) {
+  strncpy(s_last, what, sizeof(s_last) - 1);
+  s_last[sizeof(s_last) - 1] = '\0';
+  s_flash = button;
+  if (s_flash_timer) app_timer_cancel(s_flash_timer);
+  s_flash_timer = app_timer_register(FLASH_MS, prv_flash_end, NULL);
+  layer_mark_dirty(s_canvas);
 }
 
-static void prv_key(uint8_t key) {
+/* ---------- Aktionen ---------- */
+
+static void prv_page(bool next, int button) {
+  prv_enqueue(next ? CMD_NEXT : CMD_PREV, 0);
+  prv_feedback(next ? "weiter" : "zurück", button);
+}
+
+static void prv_key(uint8_t key, int button) {
   static const char *names[] = { "hoch", "runter", "links", "rechts", "OK" };
   prv_enqueue(CMD_KEY, key);
-  prv_show(names[key]);
+  prv_feedback(names[key], button);
 }
 
 static void prv_click_config(void *ctx);
 
 static void prv_set_mode(Mode m) {
   if (s_mode == MODE_MOUSE && m != MODE_MOUSE) prv_enqueue(CMD_MOUSE_OFF, 0);
-  if (m == MODE_MOUSE && s_mode != MODE_MOUSE) prv_enqueue(CMD_MOUSE_ON, 0);
+  if (m == MODE_MOUSE && s_mode != MODE_MOUSE) {
+    prv_enqueue(CMD_MOUSE_ON, 0);
+    prv_enqueue(CMD_SPEED, s_speed);
+  }
   s_mode = m;
+  persist_write_int(PERSIST_MODE, m);
   s_acc_dx = s_acc_dy = 0;
   s_last[0] = '\0';
   vibes_short_pulse();
@@ -201,38 +244,52 @@ static void prv_set_mode(Mode m) {
   layer_mark_dirty(s_canvas);
 }
 
+static void prv_cycle_speed(void) {
+  s_speed = (s_speed + 1) % SPEED_COUNT;
+  persist_write_int(PERSIST_SPEED, s_speed);
+  prv_enqueue(CMD_SPEED, s_speed);
+  vibes_short_pulse();
+  char buf[24];
+  snprintf(buf, sizeof(buf), "Tempo: %s", SPEED_NAMES[s_speed]);
+  prv_feedback(buf, BUTTON_ID_SELECT);
+}
+
 /* ---------- Tasten ---------- */
 
 static void prv_up(ClickRecognizerRef r, void *ctx) {
   switch (s_mode) {
-    case MODE_READ: prv_page(false); break;
-    case MODE_ARROWS: prv_key(KEY_UP); break;
-    case MODE_MOUSE: prv_enqueue(CMD_SCROLL, 0); prv_show("scrollen ^"); break;
+    case MODE_READ: prv_page(false, BUTTON_ID_UP); break;
+    case MODE_ARROWS: prv_key(KEY_UP, BUTTON_ID_UP); break;
+    case MODE_MOUSE: prv_enqueue(CMD_SCROLL, 0); prv_feedback("scrollen", BUTTON_ID_UP); break;
   }
 }
 
 static void prv_down(ClickRecognizerRef r, void *ctx) {
   switch (s_mode) {
-    case MODE_READ: prv_page(true); break;
-    case MODE_ARROWS: prv_key(KEY_DOWN); break;
-    case MODE_MOUSE: prv_enqueue(CMD_SCROLL, 1); prv_show("scrollen v"); break;
+    case MODE_READ: prv_page(true, BUTTON_ID_DOWN); break;
+    case MODE_ARROWS: prv_key(KEY_DOWN, BUTTON_ID_DOWN); break;
+    case MODE_MOUSE: prv_enqueue(CMD_SCROLL, 1); prv_feedback("scrollen", BUTTON_ID_DOWN); break;
   }
 }
 
 static void prv_up_long(ClickRecognizerRef r, void *ctx) {
-  prv_key(KEY_LEFT);
+  prv_key(KEY_LEFT, BUTTON_ID_UP);
 }
 
 static void prv_down_long(ClickRecognizerRef r, void *ctx) {
-  prv_key(KEY_RIGHT);
+  prv_key(KEY_RIGHT, BUTTON_ID_DOWN);
 }
 
 static void prv_select(ClickRecognizerRef r, void *ctx) {
   switch (s_mode) {
-    case MODE_READ: prv_page(true); break;
-    case MODE_ARROWS: prv_key(KEY_OK); break;
-    case MODE_MOUSE: prv_enqueue(CMD_CLICK, 0); prv_show("Klick"); break;
+    case MODE_READ: prv_page(true, BUTTON_ID_SELECT); break;
+    case MODE_ARROWS: prv_key(KEY_OK, BUTTON_ID_SELECT); break;
+    case MODE_MOUSE: prv_enqueue(CMD_CLICK, 0); prv_feedback("Klick", BUTTON_ID_SELECT); break;
   }
+}
+
+static void prv_select_double(ClickRecognizerRef r, void *ctx) {
+  prv_cycle_speed();
 }
 
 static void prv_select_long(ClickRecognizerRef r, void *ctx) {
@@ -243,6 +300,8 @@ static void prv_click_config(void *ctx) {
   if (s_mode == MODE_MOUSE) {
     window_single_repeating_click_subscribe(BUTTON_ID_UP, 150, prv_up);
     window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 150, prv_down);
+    /* Doppelklick wechselt das Tempo; ein Einzelklick wartet dafür kurz ab. */
+    window_multi_click_subscribe(BUTTON_ID_SELECT, 2, 2, 250, true, prv_select_double);
   } else {
     window_single_click_subscribe(BUTTON_ID_UP, prv_up);
     window_single_click_subscribe(BUTTON_ID_DOWN, prv_down);
@@ -312,21 +371,21 @@ static void prv_touch_handler(const TouchEvent *e, void *ctx) {
       GRect b = layer_get_bounds(s_canvas);
 
       if (s_mode == MODE_READ) {
-        if (tap) prv_page(s_touch_start.x >= b.size.w / 2);
-        else if (dx <= -SWIPE_MIN_PX) prv_page(true);   /* nach links wischen = umblättern wie im Buch */
-        else if (dx >= SWIPE_MIN_PX) prv_page(false);
+        if (tap) prv_page(s_touch_start.x >= b.size.w / 2, -1);
+        else if (dx <= -SWIPE_MIN_PX) prv_page(true, -1);   /* nach links wischen = umblättern wie im Buch */
+        else if (dx >= SWIPE_MIN_PX) prv_page(false, -1);
       } else if (s_mode == MODE_ARROWS) {
         if (tap) {
-          prv_key(KEY_OK);
+          prv_key(KEY_OK, -1);
         } else if (abs(dx) >= abs(dy)) {
-          if (abs(dx) >= SWIPE_MIN_PX) prv_key(dx > 0 ? KEY_RIGHT : KEY_LEFT);
+          if (abs(dx) >= SWIPE_MIN_PX) prv_key(dx > 0 ? KEY_RIGHT : KEY_LEFT, -1);
         } else if (abs(dy) >= SWIPE_MIN_PX) {
-          prv_key(dy > 0 ? KEY_DOWN : KEY_UP);
+          prv_key(dy > 0 ? KEY_DOWN : KEY_UP, -1);
         }
       } else if (tap) {
         bool long_press = prv_now_ms() - s_touch_start_ms >= LONG_TAP_MS;
         prv_enqueue(long_press ? CMD_LONGCLICK : CMD_CLICK, 0);
-        prv_show(long_press ? "langer Druck" : "Klick");
+        prv_feedback(long_press ? "langer Druck" : "Klick", -1);
       }
       break;
     }
@@ -339,48 +398,217 @@ static void prv_touch_handler(const TouchEvent *e, void *ctx) {
 
 /* ---------- Zeichnen ---------- */
 
+static GColor prv_mode_color(void) {
+#if defined(PBL_COLOR)
+  switch (s_mode) {
+    case MODE_ARROWS: return GColorCobaltBlue;
+    case MODE_MOUSE: return GColorIslamicGreen;
+    default: return GColorJazzberryJam;
+  }
+#else
+  return GColorBlack;
+#endif
+}
+
+/* Gefülltes Vieleck; Punkte relativ zu (cx, cy) in Einheiten von s/16. */
+static void prv_poly(GContext *ctx, const int8_t (*pts)[2], int n, int cx, int cy, int s) {
+  GPoint p[12];
+  if (n > 12) n = 12;
+  for (int i = 0; i < n; i++) {
+    p[i] = GPoint(cx + pts[i][0] * s / 16, cy + pts[i][1] * s / 16);
+  }
+  GPathInfo info = { .num_points = (uint32_t)n, .points = p };
+  GPath *path = gpath_create(&info);
+  gpath_draw_filled(ctx, path);
+  gpath_destroy(path);
+}
+
+/* Großes Symbol für den aktuellen Modus, s = halbe Kantenlänge. */
+static void prv_draw_mode_icon(GContext *ctx, int cx, int cy, int s) {
+  graphics_context_set_fill_color(ctx, prv_mode_color());
+  graphics_context_set_stroke_color(ctx, GColorWhite);
+
+  if (s_mode == MODE_READ) {
+    /* Aufgeschlagenes Buch: zwei Seiten, Mittelfalz, Textzeilen */
+    graphics_fill_rect(ctx, GRect(cx - s, cy - s * 3 / 4, s - 2, s * 3 / 2), 4, GCornersLeft);
+    graphics_fill_rect(ctx, GRect(cx + 2, cy - s * 3 / 4, s - 2, s * 3 / 2), 4, GCornersRight);
+    graphics_context_set_stroke_width(ctx, 2);
+    for (int i = 0; i < 3; i++) {
+      int y = cy - s / 3 + i * s / 3;
+      graphics_draw_line(ctx, GPoint(cx - s + s / 4, y), GPoint(cx - s / 4, y));
+      graphics_draw_line(ctx, GPoint(cx + s / 4, y), GPoint(cx + s - s / 4, y));
+    }
+    graphics_context_set_stroke_width(ctx, 1);
+  } else if (s_mode == MODE_ARROWS) {
+    /* Steuerkreuz */
+    int a = s / 3;
+    graphics_fill_rect(ctx, GRect(cx - a, cy - s, 2 * a, 2 * s), 4, GCornersAll);
+    graphics_fill_rect(ctx, GRect(cx - s, cy - a, 2 * s, 2 * a), 4, GCornersAll);
+    graphics_context_set_fill_color(ctx, GColorWhite);
+    static const int8_t up[][2] = { { 0, -14 }, { 4, -9 }, { -4, -9 } };
+    static const int8_t down[][2] = { { 0, 14 }, { -4, 9 }, { 4, 9 } };
+    static const int8_t left[][2] = { { -14, 0 }, { -9, -4 }, { -9, 4 } };
+    static const int8_t right[][2] = { { 14, 0 }, { 9, 4 }, { 9, -4 } };
+    prv_poly(ctx, up, 3, cx, cy, s);
+    prv_poly(ctx, down, 3, cx, cy, s);
+    prv_poly(ctx, left, 3, cx, cy, s);
+    prv_poly(ctx, right, 3, cx, cy, s);
+    graphics_fill_circle(ctx, GPoint(cx, cy), s / 6);
+  } else {
+    /* Mauszeiger */
+    static const int8_t arrow[][2] = {
+      { -9, -15 }, { -9, 9 }, { -3, 4 }, { 1, 13 }, { 5, 11 }, { 1, 2 }, { 8, 2 },
+    };
+    prv_poly(ctx, arrow, 7, cx, cy, s);
+  }
+}
+
+/* Beschriftung neben einer Taste: Fähnchen am rechten Rand, optional mit Unterzeile. */
+static void prv_draw_pill(GContext *ctx, GRect b, int cy, const char *label, const char *sub, bool flash) {
+  GFont f = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  GFont fs = fonts_get_system_font(FONT_KEY_GOTHIC_14);
+  GSize ls = graphics_text_layout_get_content_size(label, f, GRect(0, 0, 120, 30),
+                                                   GTextOverflowModeTrailingEllipsis, GTextAlignmentRight);
+  GSize ss = GSize(0, 0);
+  if (sub) {
+    ss = graphics_text_layout_get_content_size(sub, fs, GRect(0, 0, 120, 40),
+                                               GTextOverflowModeWordWrap, GTextAlignmentRight);
+  }
+  int w = (ls.w > ss.w ? ls.w : ss.w) + 14;
+  int h = 22 + (sub ? ss.h + 1 : 0);
+  GRect r = GRect(b.size.w - w, cy - h / 2, w, h);
+
+#if defined(PBL_COLOR)
+  GColor bg = flash ? GColorBlack : prv_mode_color();
+  GColor fg = GColorWhite;
+#else
+  GColor bg = flash ? GColorWhite : GColorBlack;
+  GColor fg = flash ? GColorBlack : GColorWhite;
+#endif
+  graphics_context_set_fill_color(ctx, bg);
+  graphics_fill_rect(ctx, r, 8, GCornersLeft);
+#if !defined(PBL_COLOR)
+  if (flash) {
+    graphics_context_set_stroke_color(ctx, GColorBlack);
+    graphics_draw_round_rect(ctx, r, 8);
+  }
+#endif
+  graphics_context_set_text_color(ctx, fg);
+  graphics_draw_text(ctx, label, f, GRect(r.origin.x, r.origin.y - 1, w - 7, 22),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentRight, NULL);
+  if (sub) {
+    graphics_draw_text(ctx, sub, fs, GRect(r.origin.x, r.origin.y + 19, w - 7, ss.h + 2),
+                       GTextOverflowModeWordWrap, GTextAlignmentRight, NULL);
+  }
+}
+
 static void prv_draw(Layer *layer, GContext *ctx) {
   GRect b = layer_get_bounds(layer);
-  static const char *titles[] = { "LESEN", "PFEILE", "MAUS" };
+  int W = b.size.w, H = b.size.h;
+  bool narrow = W < 180;
+  static const char *titles[] = { "Lesen", "Pfeile", "Maus" };
 
-  GColor head = PBL_IF_COLOR_ELSE(
-    s_mode == MODE_READ ? GColorBulgarianRose : (s_mode == MODE_ARROWS ? GColorOxfordBlue : GColorDarkGreen),
-    GColorBlack);
-  graphics_context_set_fill_color(ctx, head);
-  graphics_fill_rect(ctx, GRect(0, 0, b.size.w, 40), 0, GCornerNone);
+  /* Hintergrund */
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+
+  /* Kopfzeile: Modus links, Uhrzeit rechts */
+  int head = narrow ? 28 : 34;
+  graphics_context_set_fill_color(ctx, prv_mode_color());
+  graphics_fill_rect(ctx, GRect(0, 0, W, head), 0, GCornerNone);
+  GFont hf = fonts_get_system_font(narrow ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_24_BOLD);
   graphics_context_set_text_color(ctx, GColorWhite);
-  /* Schmale Uhren (144 px): kleinere Schrift, damit Titel und Uhrzeit nebeneinander passen. */
-  GFont title_font = fonts_get_system_font(b.size.w < 180 ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_28_BOLD);
-  graphics_draw_text(ctx, titles[s_mode], title_font,
-                     GRect(6, 2, b.size.w - 12, 34), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-  graphics_draw_text(ctx, s_time, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-                     GRect(6, 6, b.size.w - 12, 30), GTextOverflowModeTrailingEllipsis, GTextAlignmentRight, NULL);
+  graphics_draw_text(ctx, titles[s_mode], hf, GRect(8, narrow ? 3 : 2, W / 2, head),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  graphics_draw_text(ctx, s_time, hf, GRect(W / 2, narrow ? 3 : 2, W / 2 - 8, head),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentRight, NULL);
 
-  const char *hint;
-  switch (s_mode) {
-    case MODE_ARROWS:
-      hint = "Up/Down: hoch/runter\nlang: links/rechts\nSelect: OK\nSelect lang: weiter";
-      break;
-    case MODE_MOUSE:
-      hint = "Ziehen: Zeiger\nTap: Klick, halten: lang\nUp/Down: scrollen\nSelect lang: weiter";
-      break;
-    default:
-      hint = "Up: zurück\nDown/Select: weiter\n\nSelect lang: Modus";
-      break;
+  /* Punkte: welcher Modus von wie vielen */
+  for (int i = 0; i < MODE_COUNT; i++) {
+    GPoint p = GPoint(11 + i * 10, head + 9);
+    if (i == (int)s_mode) {
+      graphics_context_set_fill_color(ctx, prv_mode_color());
+      graphics_fill_circle(ctx, p, 3);
+    } else {
+      graphics_context_set_stroke_color(ctx, PBL_IF_COLOR_ELSE(GColorLightGray, GColorBlack));
+      graphics_draw_circle(ctx, p, 2);
+    }
   }
-  graphics_context_set_text_color(ctx, GColorBlack);
-  graphics_draw_text(ctx, hint, fonts_get_system_font(FONT_KEY_GOTHIC_18), GRect(6, 44, b.size.w - 12, 90),
-                     GTextOverflowModeWordWrap, GTextAlignmentLeft, NULL);
 
-  /* Letzte Aktion groß, damit man sieht, dass der Druck angekommen ist. */
-  graphics_draw_text(ctx, s_last, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-                     GRect(0, b.size.h - 78, b.size.w, 30),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
-
+  /* Fußzeile: Verbindungspunkt + Status */
+  int foot = narrow ? 20 : 24;
+  int fy = H - foot;
+  graphics_context_set_stroke_color(ctx, PBL_IF_COLOR_ELSE(GColorLightGray, GColorBlack));
+  graphics_draw_line(ctx, GPoint(0, fy), GPoint(W, fy));
+#if defined(PBL_COLOR)
+  GColor dot = s_conn == CONN_OK ? GColorIslamicGreen : (s_conn == CONN_ERROR ? GColorRed : GColorChromeYellow);
+  graphics_context_set_fill_color(ctx, dot);
+  graphics_fill_circle(ctx, GPoint(10, fy + foot / 2), 4);
+#else
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_context_set_stroke_color(ctx, GColorBlack);
+  if (s_conn == CONN_OK) graphics_fill_circle(ctx, GPoint(10, fy + foot / 2), 4);
+  else graphics_draw_circle(ctx, GPoint(10, fy + foot / 2), 4);
+#endif
   graphics_context_set_text_color(ctx, PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack));
   graphics_draw_text(ctx, s_status, fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                     GRect(4, b.size.h - 42, b.size.w - 8, 40),
-                     GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
+                     GRect(20, fy + (narrow ? 1 : 3), W - 24, 18),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+
+  /* Tastenbeschriftungen rechts, auf Höhe der Tasten */
+  const char *up = "", *sel = "", *down = "", *up_sub = NULL, *sel_sub = "lang: Modus", *down_sub = NULL;
+  switch (s_mode) {
+    case MODE_READ:
+      up = "zurück"; sel = "weiter"; down = "weiter";
+      break;
+    case MODE_ARROWS:
+      up = "hoch"; sel = "OK"; down = "runter";
+      up_sub = "lang: links"; down_sub = "lang: rechts";
+      break;
+    case MODE_MOUSE:
+      up = "scrollen"; sel = "Klick"; down = "scrollen";
+      sel_sub = "2x: Tempo";
+      break;
+  }
+  int y_up = head + (narrow ? 24 : 32);
+  int y_sel = (head + fy) / 2 + 4;
+  int y_down = fy - (narrow ? 24 : 32);
+  prv_draw_pill(ctx, b, y_up, up, up_sub, s_flash == BUTTON_ID_UP);
+  prv_draw_pill(ctx, b, y_sel, sel, sel_sub, s_flash == BUTTON_ID_SELECT);
+  prv_draw_pill(ctx, b, y_down, down, down_sub, s_flash == BUTTON_ID_DOWN);
+
+  /* Symbol und letzte Aktion links */
+  int area_w = W - (narrow ? 70 : 92);
+  int icon_s = narrow ? 18 : 26;
+  int icon_cy = (head + fy) / 2 - (narrow ? 8 : 12);
+  prv_draw_mode_icon(ctx, area_w / 2 + 2, icon_cy, icon_s);
+
+  const char *line = s_last;
+  static char speed_line[24];
+  if (s_mode == MODE_MOUSE && s_last[0] == '\0') {
+    snprintf(speed_line, sizeof(speed_line), "%s", SPEED_NAMES[s_speed]);
+    line = speed_line;
+  }
+  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_draw_text(ctx, line, fonts_get_system_font(narrow ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_18_BOLD),
+                     GRect(0, icon_cy + icon_s + 2, area_w + 4, 22),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+
+  /* Im Maus-Modus: Tempo als drei Balken über dem Symbol */
+  if (s_mode == MODE_MOUSE) {
+    int bx = area_w / 2 + 2 - 13;
+    int by = icon_cy - icon_s - 4;
+    for (int i = 0; i < SPEED_COUNT; i++) {
+      GRect bar = GRect(bx + i * 9, by - 6 - i * 3, 7, 6 + i * 3);
+      if (i <= s_speed) {
+        graphics_context_set_fill_color(ctx, prv_mode_color());
+        graphics_fill_rect(ctx, bar, 1, GCornersAll);
+      } else {
+        graphics_context_set_stroke_color(ctx, PBL_IF_COLOR_ELSE(GColorLightGray, GColorBlack));
+        graphics_draw_rect(ctx, bar);
+      }
+    }
+  }
 }
 
 /* ---------- Lebenszyklus ---------- */
@@ -412,6 +640,21 @@ static void prv_window_disappear(Window *w) {
 }
 
 static void prv_init(void) {
+  if (persist_exists(PERSIST_MODE)) {
+    int m = persist_read_int(PERSIST_MODE);
+    if (m >= 0 && m < MODE_COUNT) s_mode = (Mode)m;
+  }
+  if (persist_exists(PERSIST_SPEED)) {
+    int sp = persist_read_int(PERSIST_SPEED);
+    if (sp >= 0 && sp < SPEED_COUNT) s_speed = sp;
+  }
+#ifdef SHOT_MODE
+  s_mode = (Mode)(SHOT_MODE < MODE_COUNT ? SHOT_MODE : 0);
+  s_conn = CONN_OK;
+  strncpy(s_status, "Verbunden", sizeof(s_status) - 1);
+  strncpy(s_last, s_mode == MODE_READ ? "weiter" : (s_mode == MODE_ARROWS ? "rechts" : ""), sizeof(s_last) - 1);
+#endif
+
   app_message_register_inbox_received(prv_inbox_received);
   app_message_register_outbox_sent(prv_outbox_sent);
   app_message_register_outbox_failed(prv_outbox_failed);
@@ -432,6 +675,10 @@ static void prv_init(void) {
 
   /* Handy begrüßen, damit es seinen Status zurückschickt. */
   prv_enqueue(CMD_HELLO, 0);
+  if (s_mode == MODE_MOUSE) {
+    prv_enqueue(CMD_MOUSE_ON, 0);
+    prv_enqueue(CMD_SPEED, s_speed);
+  }
 }
 
 static void prv_deinit(void) {

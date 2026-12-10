@@ -52,6 +52,9 @@ class Cursor(private val service: AccessibilityService) {
     private var w = 1
     private var h = 1
 
+    /** Tempo-Stufe wie bei einer DPI-Taste: 0 = präzise, 1 = normal, 2 = schnell. */
+    var speedLevel = 1
+
     val visible: Boolean get() = view != null
     val onExternalDisplay: Boolean get() = (display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
 
@@ -87,8 +90,13 @@ class Cursor(private val service: AccessibilityService) {
         refreshSize()
         val speed = hypot(dx.toFloat(), dy.toFloat())
         // Mehr Fläche auf großen Bildschirmen, dazu etwas Beschleunigung.
+        // „Präzise“ fährt langsam und ohne Beschleunigung, damit kleine Ziele treffbar sind.
         val screenScale = (maxOf(w, h) / 1000f).coerceAtLeast(1f)
-        val gain = sens * screenScale * (1f + min(speed, 30f) / 15f)
+        val gain = when (speedLevel) {
+            0 -> sens * screenScale * 0.3f
+            2 -> sens * screenScale * 2f * (1f + min(speed, 30f) / 15f)
+            else -> sens * screenScale * (1f + min(speed, 30f) / 15f)
+        }
         x = (x + dx * gain).coerceIn(0f, (w - 1).toFloat())
         y = (y + dy * gain).coerceIn(0f, (h - 1).toFloat())
         place()
