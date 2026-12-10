@@ -63,6 +63,12 @@ Die Handy-App besteht praktisch nur aus einer Bedienungshilfe. Unter Android ist
 
 Texte, Icons, Banner und Screenshots für den Pebble Appstore liegen in [`store/`](store/README.md). Icons erzeugt `tools/make_icons.py`, Screenshots die Action „Store-Screenshots“ im Emulator.
 
+## Signatur
+
+Alle Builds ab 0.4.1 sind mit dem festen Schlüssel `android/wristpad.keystore` signiert, damit Updates sich über die alte Version installieren lassen. Der Schlüssel ist bewusst öffentlich (Hobbyprojekt). Vor einer Store-Veröffentlichung sollte ein geheimer Schlüssel per GitHub-Secrets übergeben werden (siehe `android/app/build.gradle.kts`).
+
+SHA-256 des Zertifikats: `F6:B8:72:C7:F1:03:B4:8C:FA:84:14:CE:12:05:0F:75:C1:D2:DC:FD:FD:8D:51:18:28:A7:63:03:C4:E0:61:48`
+
 ## Bauen
 
 Jeder Push auf `main` baut beides per GitHub Action. Hat sich `versionName` in `android/app/build.gradle.kts` geändert, legt die Action automatisch einen Release an.
